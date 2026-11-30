@@ -1,0 +1,327 @@
+"""
+Serializers da API do FAIXA.
+
+Um serializer converte os dados recebidos em JSON/formulário para objetos do
+Django (validando tudo no caminho) e converte os objetos de volta para JSON.
+É aqui que ficam as validações do back-end (RF12, RNF05, RNF10). Elas repetem
+as regras do front-end: o front avisa o usuário rápido, e o back garante que
+nada inválido chegue ao banco mesmo que alguém chame a API direto.
+"""
+
+from django.conf import settings
+from django.contrib.auth import authenticate
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as ErroDjango
+from django.db import transaction
+from PIL import Image
+from rest_framework import serializers
+
+from .deezer import ErroDeezer, baixar_capa
+from .models import GENEROS, Disco, Usuario
+
+# Formatos reais de imagem aceitos para a capa, como o Pillow os identifica.
+FORMATOS_IMAGEM_ACEITOS = {'JPEG', 'PNG', 'WEBP'}
+
+
+def apagar_arquivo_depois_de_salvar(armazenamento, nome):
+    """Apaga um arquivo do disco só depois que a transação for confirmada.
+
+    Assim, se algo der errado ao salvar no banco, a capa antiga não é perdida
+    (RNF06, RNF07).
+    """
+    if nome:
+        transaction.on_commit(lambda: armazenamento.delete(nome))
+
+
+# ---------------------------------------------------------------------------
+# Autenticação e perfil
+# ---------------------------------------------------------------------------
+
+class UsuarioSerializer(serializers.ModelSerializer):
+    """Dados públicos do usuário e edição do perfil (nome e bio).
+
+    O e-mail aparece, mas não pode ser alterado por aqui, igual ao front-end.
+    """
+
+    criado_em = serializers.DateTimeField(source='date_joined', read_only=True)
+
+    class Meta:
+        model = Usuario
+        fields = ['id', 'nome', 'email', 'bio', 'criado_em']
+        read_only_fields = ['id', 'email']
+        extra_kwargs = {
+            'nome': {'error_messages': {
+                'required': 'Informe seu nome.',
+                'blank': 'Informe seu nome.',
+            }},
+        }
+
+
+class CadastroSerializer(serializers.Serializer):
+    """Criação de conta com nome, e-mail e senha."""
+
+    nome = serializers.CharField(
+        max_length=80,
+        error_messages={'required': 'Informe seu nome.', 'blank': 'Informe seu nome.'},
+    )
+    email = serializers.EmailField(
+        max_length=254,
+        error_messages={
+            'required': 'Informe seu e-mail.',
+            'blank': 'Informe seu e-mail.',
+            'invalid': 'Informe um e-mail válido.',
+        },
+    )
+    senha = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,  # espaços fazem parte da senha
+        error_messages={'required': 'Crie uma senha.', 'blank': 'Crie uma senha.'},
+    )
+
+    def validate_email(self, email):
+        email = email.strip().lower()
+        if Usuario.objects.filter(email__iexact=email).exists():
+            raise serializers.ValidationError('Já existe uma conta com este e-mail.')
+        return email
+
+    def validate(self, dados):
+        # Usa as regras de senha do settings (mínimo de 6 caracteres, senhas
+        # comuns demais, senha parecida com o e-mail etc.).
+        usuario_provisorio = Usuario(email=dados['email'], nome=dados['nome'])
+        try:
+            validate_password(dados['senha'], user=usuario_provisorio)
+        except ErroDjango as erro:
+            raise serializers.ValidationError({'senha': list(erro.messages)})
+        return dados
+
+    def create(self, dados):
+        return Usuario.objects.create_user(
+            email=dados['email'],
+            password=dados['senha'],
+            nome=dados['nome'],
+        )
+
+
+class LoginSerializer(serializers.Serializer):
+    """Confere e-mail e senha e devolve o usuário encontrado."""
+
+    email = serializers.EmailField(error_messages={
+        'required': 'Informe seu e-mail.',
+        'blank': 'Informe seu e-mail.',
+        'invalid': 'Informe um e-mail válido.',
+    })
+    senha = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        error_messages={'required': 'Informe sua senha.', 'blank': 'Informe sua senha.'},
+    )
+
+    def validate(self, dados):
+        usuario = authenticate(
+            request=self.context.get('request'),
+            username=dados['email'].strip().lower(),
+            password=dados['senha'],
+        )
+        if usuario is None:
+            # Mensagem única de propósito: não revela se o e-mail existe.
+            raise serializers.ValidationError('E-mail ou senha incorretos.')
+        dados['usuario'] = usuario
+        return dados
+
+
+# ---------------------------------------------------------------------------
+# Discos
+# ---------------------------------------------------------------------------
+
+class DiscoSerializer(serializers.ModelSerializer):
+    """Leitura e gravação de um disco (RF01 a RF05, RF07, RF08, RF12).
+
+    As regras de cada campo (tamanho, ano, gênero, nota, extensão e tamanho
+    da capa) vêm dos validadores do model. Aqui só acrescentamos o que o
+    model não consegue checar sozinho, como o formato real da imagem.
+    """
+
+    # Campo só de escrita: envie remover_capa=true na edição para tirar a capa.
+    remover_capa = serializers.BooleanField(write_only=True, required=False, default=False)
+
+    # Campo só de escrita (melhoria opcional): endereço de uma capa encontrada
+    # em /api/deezer/buscar/. O back-end baixa a imagem e a salva em
+    # media/capas/, como se fosse um upload. Ignorado se um arquivo for enviado.
+    capa_url = serializers.URLField(
+        write_only=True,
+        required=False,
+        allow_blank=True,
+        max_length=500,
+        error_messages={'invalid': 'Endereço de capa inválido.'},
+    )
+
+    class Meta:
+        model = Disco
+        fields = [
+            'id', 'nome', 'artista', 'ano', 'genero', 'nota', 'review', 'capa',
+            'remover_capa', 'capa_url', 'criado_em', 'atualizado_em',
+        ]
+        read_only_fields = ['id', 'criado_em', 'atualizado_em']
+        extra_kwargs = {
+            'nome': {'error_messages': {
+                'required': 'Informe o nome do disco.',
+                'blank': 'Informe o nome do disco.',
+                'null': 'Informe o nome do disco.',
+                'max_length': 'O nome pode ter no máximo 150 caracteres.',
+            }},
+            'artista': {'error_messages': {
+                'max_length': 'O artista pode ter no máximo 150 caracteres.',
+            }},
+            'ano': {'error_messages': {
+                'required': 'Informe o ano de lançamento.',
+                'null': 'Informe o ano de lançamento.',
+                'invalid': 'O ano precisa ser um número inteiro.',
+            }},
+            'genero': {'error_messages': {
+                'required': 'Escolha um gênero.',
+                'null': 'Escolha um gênero.',
+                'invalid_choice': 'Escolha um gênero da lista.',
+            }},
+            'nota': {'error_messages': {
+                'required': 'Dê uma nota de 1 a 5 estrelas.',
+                'null': 'Dê uma nota de 1 a 5 estrelas.',
+                'invalid': 'Dê uma nota de 1 a 5 estrelas.',
+                'min_value': 'Dê uma nota de 1 a 5 estrelas.',
+                'max_value': 'Dê uma nota de 1 a 5 estrelas.',
+            }},
+            'review': {'error_messages': {
+                'max_length': 'A review pode ter no máximo 5000 caracteres.',
+            }},
+            'capa': {'error_messages': {
+                'invalid_image': 'Envie uma imagem JPG, PNG ou WEBP válida.',
+                'invalid': 'Envie a capa como arquivo de imagem.',
+                'empty': 'O arquivo da capa está vazio.',
+            }},
+        }
+
+    def validate_nota(self, nota):
+        # Garante a mensagem amigável também para os validadores do model.
+        if not 1 <= nota <= 5:
+            raise serializers.ValidationError('Dê uma nota de 1 a 5 estrelas.')
+        return nota
+
+    def validate_genero(self, genero):
+        if genero not in GENEROS:
+            raise serializers.ValidationError('Escolha um gênero da lista.')
+        return genero
+
+    def validate_capa(self, capa):
+        """Confere tamanho, extensão e conteúdo real da imagem (RNF10).
+
+        A extensão sozinha não basta: alguém pode renomear um GIF ou um
+        arquivo qualquer para .jpg. Por isso abrimos a imagem com o Pillow e
+        verificamos o formato verdadeiro.
+        """
+        if capa is None:
+            return capa
+
+        if capa.size > settings.TAMANHO_MAXIMO_CAPA:
+            raise serializers.ValidationError('A capa deve ter no máximo 5 MB.')
+
+        extensao = capa.name.rsplit('.', 1)[-1].lower() if '.' in capa.name else ''
+        if extensao not in settings.FORMATOS_CAPA:
+            raise serializers.ValidationError('A capa deve ser um arquivo JPG, PNG ou WEBP.')
+
+        try:
+            capa.seek(0)
+            with Image.open(capa) as imagem:
+                formato = imagem.format
+                imagem.verify()  # detecta arquivos corrompidos
+        except Exception:
+            raise serializers.ValidationError('Envie uma imagem JPG, PNG ou WEBP válida.')
+        finally:
+            capa.seek(0)
+
+        if formato not in FORMATOS_IMAGEM_ACEITOS:
+            raise serializers.ValidationError('A capa deve ser um arquivo JPG, PNG ou WEBP.')
+        return capa
+
+    def validate(self, dados):
+        """Se veio capa_url (e nenhum arquivo), baixa a capa do Deezer.
+
+        Este método roda só depois que todos os outros campos foram
+        validados, então nada é baixado se o formulário tiver erros.
+        """
+        capa_url = dados.pop('capa_url', '')
+        if capa_url and not dados.get('capa'):
+            try:
+                arquivo = baixar_capa(capa_url)
+            except ErroDeezer as erro:
+                raise serializers.ValidationError({'capa': str(erro)})
+            # Mesmas regras do upload: tamanho, extensão e formato real (RNF10)
+            try:
+                dados['capa'] = self.validate_capa(arquivo)
+            except serializers.ValidationError as erro:
+                raise serializers.ValidationError({'capa': erro.detail})
+            dados['remover_capa'] = False
+        return dados
+
+    def create(self, dados):
+        dados.pop('remover_capa', None)
+        return super().create(dados)
+
+    def update(self, disco, dados):
+        remover_capa = dados.pop('remover_capa', False)
+        nova_capa = dados.get('capa')
+        # Guarda o nome do arquivo antigo antes de salvar a alteração.
+        nome_capa_antiga = disco.capa.name if disco.capa else ''
+        armazenamento = disco.capa.storage
+
+        if remover_capa and not nova_capa:
+            dados['capa'] = None
+
+        disco = super().update(disco, dados)
+
+        # Trocou ou removeu a capa: apaga o arquivo antigo para não deixar
+        # imagens órfãs na pasta media/capas/ (RNF07).
+        nome_capa_atual = disco.capa.name if disco.capa else ''
+        if nome_capa_antiga and nome_capa_antiga != nome_capa_atual:
+            apagar_arquivo_depois_de_salvar(armazenamento, nome_capa_antiga)
+        return disco
+
+
+# ---------------------------------------------------------------------------
+# Recuperação de senha (extra, fora dos RFs oficiais)
+# ---------------------------------------------------------------------------
+
+class EsqueciSenhaSerializer(serializers.Serializer):
+    email = serializers.EmailField(error_messages={
+        'required': 'Informe seu e-mail.',
+        'blank': 'Informe seu e-mail.',
+        'invalid': 'Informe um e-mail válido.',
+    })
+
+
+class RedefinirSenhaSerializer(serializers.Serializer):
+    email = serializers.EmailField(error_messages={
+        'required': 'Informe seu e-mail.',
+        'blank': 'Informe seu e-mail.',
+        'invalid': 'Informe um e-mail válido.',
+    })
+    codigo = serializers.RegexField(
+        r'^\d{6}$',
+        error_messages={
+            'required': 'Informe o código recebido por e-mail.',
+            'blank': 'Informe o código recebido por e-mail.',
+            'invalid': 'O código tem 6 números.',
+        },
+    )
+    nova_senha = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        error_messages={'required': 'Crie uma nova senha.', 'blank': 'Crie uma nova senha.'},
+    )
+
+    def validate(self, dados):
+        # Mesmas regras de senha do cadastro (mínimo de 6, senhas comuns etc.)
+        usuario = Usuario.objects.filter(email__iexact=dados['email'].strip()).first()
+        try:
+            validate_password(dados['nova_senha'], user=usuario)
+        except ErroDjango as erro:
+            raise serializers.ValidationError({'nova_senha': list(erro.messages)})
+        return dados
