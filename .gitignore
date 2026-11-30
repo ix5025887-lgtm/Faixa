@@ -1,0 +1,12 @@
+# Python / Django
+__pycache__/
+*.pyc
+backend/.venv/
+backend/.env
+backend/db.sqlite3
+
+# Capas enviadas pelos usuários (a pasta fica no Git só com .gitkeep)
+backend/media/*
+!backend/media/capas/
+backend/media/capas/*
+!backend/media/capas/.gitkeep
