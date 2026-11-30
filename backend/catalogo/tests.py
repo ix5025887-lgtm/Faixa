@@ -1,0 +1,470 @@
+"""
+Testes da API do FAIXA.
+
+Rodar com:  python manage.py test catalogo
+O Django cria um banco temporário (test_faixa_db), roda os testes e o apaga
+no final; o faixa_db de verdade não é tocado. As capas de teste vão para
+uma pasta temporária.
+"""
+
+import io
+import shutil
+import tempfile
+
+from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
+from django.utils import timezone
+from PIL import Image
+from rest_framework import status
+from rest_framework.test import APITestCase
+
+from .models import Disco, Usuario
+
+PASTA_MEDIA_TESTE = tempfile.mkdtemp()
+
+
+def criar_imagem(nome='capa.jpg', formato='JPEG', tamanho=(50, 50)):
+    """Gera uma imagem pequena em memória para simular o upload."""
+    buffer = io.BytesIO()
+    Image.new('RGB', tamanho, 'teal').save(buffer, formato)
+    return SimpleUploadedFile(nome, buffer.getvalue(), content_type=f'image/{formato.lower()}')
+
+
+def dados_disco(**alteracoes):
+    dados = {'nome': 'Clube da Esquina', 'artista': 'Milton Nascimento',
+             'ano': 1972, 'genero': 'MPB', 'nota': 5, 'review': 'Obra-prima.'}
+    dados.update(alteracoes)
+    return dados
+
+
+@override_settings(MEDIA_ROOT=PASTA_MEDIA_TESTE)
+class BaseTeste(APITestCase):
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        shutil.rmtree(PASTA_MEDIA_TESTE, ignore_errors=True)
+
+    def setUp(self):
+        cache.clear()  # zera o limite de tentativas de login entre os testes
+
+    def entrar_como(self, email='ana@exemplo.com', nome='Ana'):
+        usuario = Usuario.objects.create_user(email, 'senha-boa-123', nome=nome)
+        resposta = self.client.post('/api/auth/login/', {'email': email, 'senha': 'senha-boa-123'})
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {resposta.data['token']}")
+        return usuario
+
+
+class AutenticacaoTeste(BaseTeste):
+    def test_cadastro_devolve_token_e_guarda_hash(self):
+        resposta = self.client.post('/api/auth/cadastro/', {
+            'nome': 'Ana', 'email': '  Ana@Exemplo.com ', 'senha': 'senha-boa-123'})
+        self.assertEqual(resposta.status_code, status.HTTP_201_CREATED)
+        self.assertIn('token', resposta.data)
+        self.assertEqual(resposta.data['usuario']['email'], 'ana@exemplo.com')
+        self.assertNotIn('senha', resposta.data['usuario'])
+        usuario = Usuario.objects.get()
+        self.assertNotEqual(usuario.password, 'senha-boa-123')
+
+    def test_cadastro_recusa_campos_vazios(self):
+        resposta = self.client.post('/api/auth/cadastro/', {'nome': ' ', 'email': '', 'senha': ''})
+        self.assertEqual(resposta.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(set(resposta.data), {'nome', 'email', 'senha'})
+
+    def test_cadastro_recusa_email_repetido_e_senha_curta(self):
+        Usuario.objects.create_user('ana@exemplo.com', 'senha-boa-123', nome='Ana')
+        resposta = self.client.post('/api/auth/cadastro/', {
+            'nome': 'Outra', 'email': 'ANA@exemplo.com', 'senha': 'senha-boa-123'})
+        self.assertIn('email', resposta.data)
+        resposta = self.client.post('/api/auth/cadastro/', {
+            'nome': 'Bia', 'email': 'bia@exemplo.com', 'senha': 'x9z'})
+        self.assertIn('senha', resposta.data)
+
+    def test_login_errado_nao_revela_se_email_existe(self):
+        Usuario.objects.create_user('ana@exemplo.com', 'senha-boa-123', nome='Ana')
+        r1 = self.client.post('/api/auth/login/', {'email': 'ana@exemplo.com', 'senha': 'errada'})
+        r2 = self.client.post('/api/auth/login/', {'email': 'nao@existe.com', 'senha': 'errada'})
+        self.assertEqual(r1.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(r1.data, r2.data)
+
+    def test_perfil_edita_nome_e_bio_mas_nao_email(self):
+        self.entrar_como()
+        resposta = self.client.patch('/api/auth/perfil/', {
+            'nome': 'Ana Clara', 'bio': 'Fã de MPB', 'email': 'outro@exemplo.com'})
+        self.assertEqual(resposta.status_code, status.HTTP_200_OK)
+        self.assertEqual(resposta.data['bio'], 'Fã de MPB')
+        self.assertEqual(resposta.data['email'], 'ana@exemplo.com')
+        self.assertEqual(self.client.patch('/api/auth/perfil/', {'nome': ''}).status_code, 400)
+        self.assertEqual(self.client.patch('/api/auth/perfil/', {'bio': 'a' * 301}).status_code, 400)
+
+    def test_logout_invalida_token(self):
+        self.entrar_como()
+        self.assertEqual(self.client.post('/api/auth/logout/').status_code, 204)
+        self.assertEqual(self.client.get('/api/auth/perfil/').status_code, 401)
+
+    def test_rotas_protegidas_exigem_login(self):
+        self.assertEqual(self.client.get('/api/discos/').status_code, 401)
+        self.assertEqual(self.client.get('/api/auth/perfil/').status_code, 401)
+
+
+class DiscoCrudTeste(BaseTeste):
+    def setUp(self):
+        super().setUp()
+        self.usuario = self.entrar_como()
+
+    def test_crud_completo(self):
+        # Criar com capa (RF01, RF02, RF03, RF04, RF05)
+        dados = dados_disco(capa=criar_imagem())
+        resposta = self.client.post('/api/discos/', dados, format='multipart')
+        self.assertEqual(resposta.status_code, status.HTTP_201_CREATED, resposta.data)
+        disco_id = resposta.data['id']
+        self.assertTrue(resposta.data['capa'].startswith('http://testserver/media/capas/'))
+
+        # Detalhar (RF07)
+        resposta = self.client.get(f'/api/discos/{disco_id}/')
+        self.assertEqual(resposta.data['review'], 'Obra-prima.')
+
+        # Editar (RF08)
+        resposta = self.client.patch(f'/api/discos/{disco_id}/', {'nota': 4}, format='json')
+        self.assertEqual(resposta.data['nota'], 4)
+
+        # Excluir (RF09) também apaga a capa
+        disco = Disco.objects.get(pk=disco_id)
+        armazenamento, nome = disco.capa.storage, disco.capa.name
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.client.delete(f'/api/discos/{disco_id}/').status_code, 204)
+        self.assertFalse(Disco.objects.exists())
+        self.assertFalse(armazenamento.exists(nome))
+
+    def test_trocar_e_remover_capa_apaga_arquivo_antigo(self):
+        resposta = self.client.post('/api/discos/', dados_disco(capa=criar_imagem()), format='multipart')
+        disco = Disco.objects.get(pk=resposta.data['id'])
+        antiga = disco.capa.name
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.patch(f'/api/discos/{disco.id}/',
+                              {'capa': criar_imagem('nova.png', 'PNG')}, format='multipart')
+        disco.refresh_from_db()
+        self.assertNotEqual(disco.capa.name, antiga)
+        self.assertFalse(disco.capa.storage.exists(antiga))
+
+        atual = disco.capa.name
+        with self.captureOnCommitCallbacks(execute=True):
+            resposta = self.client.patch(f'/api/discos/{disco.id}/', {'remover_capa': True}, format='json')
+        self.assertIsNone(resposta.data['capa'])
+        self.assertFalse(disco.capa.storage.exists(atual))
+
+    def test_campos_obrigatorios_vazios_sao_recusados(self):
+        resposta = self.client.post('/api/discos/', {'nome': '   ', 'artista': 'X'}, format='json')
+        self.assertEqual(resposta.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(set(resposta.data), {'nome', 'ano', 'genero', 'nota'})
+        self.assertEqual(resposta.data['nome'][0], 'Informe o nome do disco.')
+
+    def test_regras_dos_campos(self):
+        invalidos = {
+            'nome': 'a' * 151,
+            'artista': 'a' * 151,
+            'ano': 1899,
+            'genero': 'Kpop',
+            'nota': 6,
+            'review': 'a' * 5001,
+        }
+        for campo, valor in invalidos.items():
+            with self.subTest(campo=campo):
+                resposta = self.client.post('/api/discos/', dados_disco(**{campo: valor}), format='json')
+                self.assertEqual(resposta.status_code, 400)
+                self.assertIn(campo, resposta.data)
+        resposta = self.client.post('/api/discos/', dados_disco(ano=timezone.now().year + 2), format='json')
+        self.assertIn('ano', resposta.data)
+        resposta = self.client.post('/api/discos/', dados_disco(nota=0), format='json')
+        self.assertIn('nota', resposta.data)
+        resposta = self.client.post('/api/discos/', dados_disco(ano=timezone.now().year + 1), format='json')
+        self.assertEqual(resposta.status_code, 201)
+
+    def test_capa_aceita_jpg_png_webp(self):
+        for nome, formato in [('a.jpg', 'JPEG'), ('b.png', 'PNG'), ('c.webp', 'WEBP')]:
+            with self.subTest(formato=formato):
+                resposta = self.client.post(
+                    '/api/discos/', dados_disco(capa=criar_imagem(nome, formato)), format='multipart')
+                self.assertEqual(resposta.status_code, 201, resposta.data)
+
+    def test_capa_recusa_formato_invalido_disfarcado_e_grande(self):
+        # GIF de verdade
+        r = self.client.post('/api/discos/', dados_disco(capa=criar_imagem('a.gif', 'GIF')), format='multipart')
+        self.assertIn('capa', r.data)
+        # GIF renomeado para .jpg (a extensão engana, o conteúdo não)
+        r = self.client.post('/api/discos/', dados_disco(capa=criar_imagem('falso.jpg', 'GIF')), format='multipart')
+        self.assertIn('capa', r.data)
+        # Arquivo de texto com nome de imagem
+        texto = SimpleUploadedFile('virus.png', b'nao sou imagem', content_type='image/png')
+        r = self.client.post('/api/discos/', dados_disco(capa=texto), format='multipart')
+        self.assertIn('capa', r.data)
+        # Mais de 5 MB
+        grande = SimpleUploadedFile('grande.jpg', b'0' * (5 * 1024 * 1024 + 1), content_type='image/jpeg')
+        r = self.client.post('/api/discos/', dados_disco(capa=grande), format='multipart')
+        self.assertIn('capa', r.data)
+        self.assertFalse(Disco.objects.exists())
+
+    def test_usuario_nao_ve_nem_altera_disco_de_outro(self):
+        resposta = self.client.post('/api/discos/', dados_disco(), format='json')
+        disco_id = resposta.data['id']
+        self.client.credentials()
+        self.entrar_como('bia@exemplo.com', 'Bia')
+        self.assertEqual(self.client.get('/api/discos/').data['count'], 0)
+        self.assertEqual(self.client.get(f'/api/discos/{disco_id}/').status_code, 404)
+        self.assertEqual(self.client.delete(f'/api/discos/{disco_id}/').status_code, 404)
+        self.assertTrue(Disco.objects.filter(pk=disco_id).exists())
+
+
+class ListagemFiltrosTeste(BaseTeste):
+    def setUp(self):
+        super().setUp()
+        usuario = self.entrar_como()
+        for nome, artista, genero, nota, ano in [
+            ('Ação e Reação', 'Banda A', 'Rock', 5, 1990),
+            ('Tropicália', 'Vários', 'MPB', 4, 1968),
+            ('Samba Esquema Novo', 'Jorge Ben', 'Samba', 3, 1963),
+            ('Kind of Blue', 'Miles Davis', 'Jazz', 5, 1959),
+        ]:
+            Disco.objects.create(usuario=usuario, nome=nome, artista=artista,
+                                 genero=genero, nota=nota, ano=ano)
+
+    def nomes(self, consulta):
+        resposta = self.client.get(f'/api/discos/{consulta}')
+        self.assertEqual(resposta.status_code, 200, resposta.data)
+        return [d['nome'] for d in resposta.data['results']]
+
+    def test_busca_por_nome_ignora_acentos_e_maiusculas(self):
+        self.assertEqual(self.nomes('?busca=acao'), ['Ação e Reação'])
+        self.assertEqual(self.nomes('?busca=TROPICALIA'), ['Tropicália'])
+
+    def test_busca_por_artista(self):
+        self.assertEqual(self.nomes('?busca=miles'), ['Kind of Blue'])
+
+    def test_filtros_de_genero_e_nota(self):
+        self.assertEqual(self.nomes('?genero=Samba'), ['Samba Esquema Novo'])
+        self.assertEqual(sorted(self.nomes('?nota=5')), ['Ação e Reação', 'Kind of Blue'])
+        self.assertEqual(len(self.nomes('?nota_min=4')), 3)
+        self.assertEqual(self.nomes('?genero=Jazz&nota=5&busca=blue'), ['Kind of Blue'])
+
+    def test_ordenacao(self):
+        self.assertEqual(self.nomes('?ordem=ano')[0], 'Ação e Reação')
+        self.assertEqual(self.nomes('?ordem=nome')[0], 'Ação e Reação')
+
+    def test_parametros_invalidos_devolvem_400(self):
+        for consulta in ['?genero=Kpop', '?nota=6', '?nota=abc', '?nota_min=0', '?ordem=preco']:
+            with self.subTest(consulta=consulta):
+                self.assertEqual(self.client.get(f'/api/discos/{consulta}').status_code, 400)
+
+
+# ---------------------------------------------------------------------------
+# Deezer (melhoria opcional). O Deezer é simulado: os testes não usam a
+# internet e não dependem do serviço estar no ar.
+# ---------------------------------------------------------------------------
+
+from unittest import mock  # noqa: E402
+
+import requests  # noqa: E402
+
+CAPA_DEEZER = 'https://cdn-images.dzcdn.net/images/cover/abc/1000x1000-000000-80-0-0.jpg'
+
+
+class RespostaFalsa:
+    """Imita o objeto de resposta da biblioteca requests."""
+
+    def __init__(self, json=None, conteudo=b'', status_code=200, tipo='application/json'):
+        self._json, self.content, self.status_code = json, conteudo, status_code
+        self.headers = {'Content-Type': tipo}
+
+    def json(self):
+        return self._json
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests.HTTPError(str(self.status_code))
+
+    def iter_content(self, chunk_size=1):
+        for i in range(0, len(self.content), chunk_size):
+            yield self.content[i:i + chunk_size]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *erro):
+        return False
+
+
+def deezer_falso(url, params=None, **kwargs):
+    """Responde como o Deezer conforme o endereço pedido."""
+    if url.endswith('/search/album'):
+        return RespostaFalsa({'data': [{
+            'id': 10, 'title': 'Clube Da Esquina', 'artist': {'name': 'Milton Nascimento'},
+            'cover_xl': CAPA_DEEZER,
+        }]})
+    if url.endswith('/album/10'):
+        return RespostaFalsa({'release_date': '1972-03-01'})
+    if url == CAPA_DEEZER:
+        buffer = io.BytesIO()
+        Image.new('RGB', (100, 100), 'navy').save(buffer, 'JPEG')
+        return RespostaFalsa(conteudo=buffer.getvalue(), tipo='image/jpeg')
+    raise AssertionError(f'Endereço inesperado: {url}')
+
+
+@mock.patch('catalogo.deezer.requests.get', side_effect=deezer_falso)
+class DeezerTeste(BaseTeste):
+    def setUp(self):
+        super().setUp()
+        self.entrar_como()
+
+    def test_busca_devolve_dados_para_o_formulario(self, _get):
+        resposta = self.client.get('/api/deezer/buscar/', {'q': 'clube da esquina'})
+        self.assertEqual(resposta.status_code, 200, resposta.data)
+        self.assertEqual(resposta.data['resultados'], [{
+            'deezer_id': 10, 'nome': 'Clube Da Esquina', 'artista': 'Milton Nascimento',
+            'ano': 1972, 'capa_url': CAPA_DEEZER,
+        }])
+
+    def test_busca_repetida_usa_cache(self, get):
+        self.client.get('/api/deezer/buscar/', {'q': 'clube'})
+        chamadas = get.call_count
+        self.client.get('/api/deezer/buscar/', {'q': 'CLUBE'})
+        self.assertEqual(get.call_count, chamadas)
+
+    def test_busca_exige_login_e_termo(self, _get):
+        self.assertEqual(self.client.get('/api/deezer/buscar/', {'q': 'a'}).status_code, 400)
+        self.assertEqual(self.client.get('/api/deezer/buscar/').status_code, 400)
+        self.client.credentials()
+        self.assertEqual(self.client.get('/api/deezer/buscar/', {'q': 'clube'}).status_code, 401)
+
+    def test_deezer_fora_do_ar_devolve_502(self, get):
+        get.side_effect = requests.ConnectionError()
+        resposta = self.client.get('/api/deezer/buscar/', {'q': 'clube'})
+        self.assertEqual(resposta.status_code, 502)
+        self.assertIn('Deezer', resposta.data['detail'])
+
+    def test_salvar_disco_com_capa_do_deezer(self, _get):
+        resposta = self.client.post('/api/discos/', dados_disco(capa_url=CAPA_DEEZER), format='json')
+        self.assertEqual(resposta.status_code, 201, resposta.data)
+        disco = Disco.objects.get()
+        self.assertTrue(disco.capa.name.startswith('capas/'))
+        self.assertTrue(disco.capa.storage.exists(disco.capa.name))
+        self.assertNotIn('capa_url', resposta.data)
+
+    def test_capa_url_de_outro_servidor_e_recusada(self, get):
+        for url in ['https://exemplo.com/capa.jpg', 'http://cdn-images.dzcdn.net/x.jpg',
+                    'https://dzcdn.net.ataque.com/x.jpg', 'https://127.0.0.1/x.jpg']:
+            with self.subTest(url=url):
+                resposta = self.client.post('/api/discos/', dados_disco(capa_url=url), format='json')
+                self.assertEqual(resposta.status_code, 400)
+                self.assertIn('capa', resposta.data)
+        get.assert_not_called()  # nenhum download foi tentado
+        self.assertFalse(Disco.objects.exists())
+
+    def test_capa_do_deezer_que_nao_e_imagem_e_recusada(self, get):
+        get.side_effect = lambda url, **kw: RespostaFalsa(conteudo=b'<html>', tipo='text/html')
+        resposta = self.client.post('/api/discos/', dados_disco(capa_url=CAPA_DEEZER), format='json')
+        self.assertEqual(resposta.status_code, 400)
+        self.assertIn('capa', resposta.data)
+
+    def test_nada_e_baixado_se_o_formulario_tiver_erro(self, get):
+        resposta = self.client.post('/api/discos/', dados_disco(nome='', capa_url=CAPA_DEEZER), format='json')
+        self.assertEqual(resposta.status_code, 400)
+        get.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Esqueci a senha (extra). Durante os testes o Django não envia e-mails de
+# verdade: eles ficam guardados em mail.outbox para conferirmos.
+# ---------------------------------------------------------------------------
+
+import re  # noqa: E402
+from datetime import timedelta  # noqa: E402
+
+from django.core import mail  # noqa: E402
+
+from .models import CodigoRecuperacao  # noqa: E402
+
+
+class RecuperarSenhaTeste(BaseTeste):
+    def setUp(self):
+        super().setUp()
+        self.usuario = Usuario.objects.create_user('ana@exemplo.com', 'senha-antiga-123', nome='Ana')
+
+    def pedir_codigo(self, email='ana@exemplo.com'):
+        resposta = self.client.post('/api/auth/senha/esqueci/', {'email': email})
+        self.assertEqual(resposta.status_code, 200)
+        return resposta
+
+    def codigo_do_ultimo_email(self):
+        return re.search(r'Seu código é: (\d{6})', mail.outbox[-1].body).group(1)
+
+    def redefinir(self, codigo, senha='senha-nova-456', email='ana@exemplo.com'):
+        return self.client.post('/api/auth/senha/redefinir/',
+                                {'email': email, 'codigo': codigo, 'nova_senha': senha})
+
+    def test_fluxo_completo(self):
+        self.pedir_codigo()
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ['ana@exemplo.com'])
+        codigo = self.codigo_do_ultimo_email()
+        # O banco guarda só o hash, nunca o código
+        self.assertNotIn(codigo, CodigoRecuperacao.objects.get().codigo_hash)
+
+        resposta = self.redefinir(codigo)
+        self.assertEqual(resposta.status_code, 200, resposta.data)
+        self.assertIn('token', resposta.data)
+        self.usuario.refresh_from_db()
+        self.assertTrue(self.usuario.check_password('senha-nova-456'))
+        login = self.client.post('/api/auth/login/', {'email': 'ana@exemplo.com', 'senha': 'senha-nova-456'})
+        self.assertEqual(login.status_code, 200)
+
+    def test_resposta_igual_para_email_inexistente(self):
+        r1 = self.pedir_codigo('ana@exemplo.com')
+        r2 = self.pedir_codigo('ninguem@exemplo.com')
+        self.assertEqual(r1.data, r2.data)
+        self.assertEqual(len(mail.outbox), 1)  # só a conta real recebe
+
+    def test_codigo_so_funciona_uma_vez(self):
+        self.pedir_codigo()
+        codigo = self.codigo_do_ultimo_email()
+        self.assertEqual(self.redefinir(codigo).status_code, 200)
+        self.assertEqual(self.redefinir(codigo, 'outra-senha-789').status_code, 400)
+
+    def test_codigo_novo_invalida_o_anterior(self):
+        self.pedir_codigo()
+        antigo = self.codigo_do_ultimo_email()
+        self.pedir_codigo()
+        novo = self.codigo_do_ultimo_email()
+        if antigo != novo:
+            self.assertEqual(self.redefinir(antigo).status_code, 400)
+        self.assertEqual(self.redefinir(novo).status_code, 200)
+
+    def test_codigo_expirado(self):
+        self.pedir_codigo()
+        codigo = self.codigo_do_ultimo_email()
+        CodigoRecuperacao.objects.update(expira_em=timezone.now() - timedelta(minutes=1))
+        self.assertEqual(self.redefinir(codigo).status_code, 400)
+
+    def test_cinco_tentativas_erradas_bloqueiam_o_codigo(self):
+        self.pedir_codigo()
+        codigo = self.codigo_do_ultimo_email()
+        errado = '000000' if codigo != '000000' else '111111'
+        for _ in range(5):
+            self.assertEqual(self.redefinir(errado).status_code, 400)
+        self.assertEqual(CodigoRecuperacao.objects.get().tentativas, 5)
+        # Nem o código certo funciona mais
+        self.assertEqual(self.redefinir(codigo).status_code, 400)
+
+    def test_validacoes_dos_campos(self):
+        self.pedir_codigo()
+        codigo = self.codigo_do_ultimo_email()
+        self.assertIn('codigo', self.redefinir('12ab').data)
+        self.assertIn('nova_senha', self.redefinir(codigo, senha='123').data)
+        self.assertIn('email', self.client.post('/api/auth/senha/esqueci/', {'email': 'x'}).data)
+
+    def test_troca_de_senha_desconecta_outros_aparelhos(self):
+        login = self.client.post('/api/auth/login/', {'email': 'ana@exemplo.com', 'senha': 'senha-antiga-123'})
+        token_antigo = login.data['token']
+        self.pedir_codigo()
+        self.redefinir(self.codigo_do_ultimo_email())
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {token_antigo}')
+        self.assertEqual(self.client.get('/api/auth/perfil/').status_code, 401)
