@@ -234,6 +234,14 @@ class Disco(models.Model):
                 condition=LessThanOrEqual(Length('review'), LIMITE_REVIEW),
                 name='disco_review_ate_5000',
             ),
+            # Um usuário não pode ter o mesmo disco duas vezes: mesmo nome e
+            # mesmo artista. Como o collation do banco é utf8mb4_unicode_ci,
+            # a comparação já ignora maiúsculas e acentos ("Ação" = "acao").
+            models.UniqueConstraint(
+                fields=['usuario', 'nome', 'artista'],
+                name='disco_unico_por_usuario',
+                violation_error_message='Você já tem este disco no catálogo.',
+            ),
         ]
 
     def __str__(self):

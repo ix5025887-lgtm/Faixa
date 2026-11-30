@@ -183,8 +183,10 @@ class DiscoCrudTeste(BaseTeste):
     def test_capa_aceita_jpg_png_webp(self):
         for nome, formato in [('a.jpg', 'JPEG'), ('b.png', 'PNG'), ('c.webp', 'WEBP')]:
             with self.subTest(formato=formato):
+                # Nome diferente em cada um, porque discos repetidos são recusados
                 resposta = self.client.post(
-                    '/api/discos/', dados_disco(capa=criar_imagem(nome, formato)), format='multipart')
+                    '/api/discos/', dados_disco(nome=f'Disco {formato}', capa=criar_imagem(nome, formato)),
+                    format='multipart')
                 self.assertEqual(resposta.status_code, 201, resposta.data)
 
     def test_capa_recusa_formato_invalido_disfarcado_e_grande(self):
@@ -468,3 +470,54 @@ class RecuperarSenhaTeste(BaseTeste):
         self.redefinir(self.codigo_do_ultimo_email())
         self.client.credentials(HTTP_AUTHORIZATION=f'Token {token_antigo}')
         self.assertEqual(self.client.get('/api/auth/perfil/').status_code, 401)
+
+
+# ---------------------------------------------------------------------------
+# Discos repetidos: o mesmo usuário não pode ter dois discos com o mesmo
+# nome e artista (ignorando maiúsculas e acentos).
+# ---------------------------------------------------------------------------
+
+class DiscoRepetidoTeste(BaseTeste):
+    def setUp(self):
+        super().setUp()
+        self.usuario = self.entrar_como()
+        resposta = self.client.post('/api/discos/', dados_disco(), format='json')
+        self.disco_id = resposta.data['id']
+
+    def test_recusa_disco_repetido(self):
+        resposta = self.client.post('/api/discos/', dados_disco(nota=2, ano=1990), format='json')
+        self.assertEqual(resposta.status_code, 400)
+        self.assertIn('já tem este disco', resposta.data['nome'][0])
+        self.assertEqual(Disco.objects.count(), 1)
+
+    def test_ignora_maiusculas_acentos_e_espacos(self):
+        resposta = self.client.post('/api/discos/', dados_disco(
+            nome='  CLUBE DA ESQUINA ', artista='milton nascimento'), format='json')
+        self.assertEqual(resposta.status_code, 400)
+        Disco.objects.create(usuario=self.usuario, nome='Ação', artista='Banda', ano=2000, genero='Rock', nota=3)
+        resposta = self.client.post('/api/discos/', dados_disco(nome='acao', artista='banda'), format='json')
+        self.assertEqual(resposta.status_code, 400)
+
+    def test_mesmo_nome_com_outro_artista_e_permitido(self):
+        resposta = self.client.post('/api/discos/', dados_disco(artista='Outro Artista'), format='json')
+        self.assertEqual(resposta.status_code, 201)
+
+    def test_outro_usuario_pode_ter_o_mesmo_disco(self):
+        self.client.credentials()
+        self.entrar_como('bia@exemplo.com', 'Bia')
+        resposta = self.client.post('/api/discos/', dados_disco(), format='json')
+        self.assertEqual(resposta.status_code, 201)
+
+    def test_edicao_nao_pode_virar_repetido(self):
+        outro = self.client.post('/api/discos/', dados_disco(nome='Outro Disco'), format='json').data['id']
+        resposta = self.client.patch(f'/api/discos/{outro}/', {'nome': 'Clube da Esquina'}, format='json')
+        self.assertEqual(resposta.status_code, 400)
+        # Editar o próprio disco sem mudar o nome continua funcionando
+        resposta = self.client.patch(f'/api/discos/{self.disco_id}/', {'nota': 3}, format='json')
+        self.assertEqual(resposta.status_code, 200)
+
+    def test_banco_tambem_bloqueia(self):
+        from django.db import IntegrityError, transaction
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Disco.objects.create(usuario=self.usuario, nome='Clube da Esquina',
+                                 artista='Milton Nascimento', ano=1972, genero='MPB', nota=5)

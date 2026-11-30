@@ -64,6 +64,8 @@ CREATE TABLE IF NOT EXISTS `catalogo_usuario` (
 
 -- catalogo_disco: Discos do catálogo. Cada disco pertence a um usuário (RF01 a RF05, RF13).
 -- As restrições CHECK repetem no banco as regras do sistema (RNF06).
+-- disco_unico_por_usuario impede o mesmo disco (nome + artista) duas vezes
+-- na mesma conta; o collation ignora maiúsculas e acentos.
 -- A exclusão em cascata (usuário -> discos) é feita pelo Django.
 CREATE TABLE IF NOT EXISTS `catalogo_disco` (
   `id` char(32) NOT NULL,
@@ -78,6 +80,7 @@ CREATE TABLE IF NOT EXISTS `catalogo_disco` (
   `atualizado_em` datetime(6) NOT NULL,
   `usuario_id` char(32) NOT NULL,
   PRIMARY KEY (`id`),
+  UNIQUE KEY `disco_unico_por_usuario` (`usuario_id`,`nome`,`artista`),
   KEY `disco_usuario_recentes` (`usuario_id`,`criado_em` DESC),
   CONSTRAINT `catalogo_disco_usuario_id_d7ca7a28_fk_catalogo_usuario_id` FOREIGN KEY (`usuario_id`) REFERENCES `catalogo_usuario` (`id`),
   CONSTRAINT `catalogo_disco_chk_1` CHECK ((`ano` >= 0)),
@@ -278,6 +281,7 @@ FROM (
     UNION ALL SELECT 'authtoken', '0003_tokenproxy'
     UNION ALL SELECT 'authtoken', '0004_alter_tokenproxy_options'
     UNION ALL SELECT 'catalogo', '0002_codigorecuperacao'
+    UNION ALL SELECT 'catalogo', '0003_disco_unico_por_usuario'
 ) AS lista
 WHERE NOT EXISTS (
     SELECT 1 FROM django_migrations m WHERE m.app = lista.app AND m.name = lista.name

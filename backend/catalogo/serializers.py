@@ -241,12 +241,35 @@ class DiscoSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('A capa deve ser um arquivo JPG, PNG ou WEBP.')
         return capa
 
+    def validar_disco_repetido(self, dados):
+        """Impede o mesmo disco duas vezes na conta: mesmo nome e artista.
+
+        Na edição, se o campo não foi enviado, usa o valor atual do disco.
+        A comparação ignora maiúsculas e acentos por causa do collation do
+        MySQL. O banco também tem uma restrição única como garantia (RNF06).
+        """
+        request = self.context.get('request')
+        if request is None:
+            return
+        nome = dados.get('nome', self.instance.nome if self.instance else '')
+        artista = dados.get('artista', self.instance.artista if self.instance else '')
+
+        repetidos = Disco.objects.filter(usuario=request.user, nome=nome, artista=artista)
+        if self.instance is not None:
+            repetidos = repetidos.exclude(pk=self.instance.pk)
+        if repetidos.exists():
+            raise serializers.ValidationError({
+                'nome': 'Você já tem este disco no catálogo (mesmo nome e artista).',
+            })
+
     def validate(self, dados):
         """Se veio capa_url (e nenhum arquivo), baixa a capa do Deezer.
 
         Este método roda só depois que todos os outros campos foram
         validados, então nada é baixado se o formulário tiver erros.
         """
+        self.validar_disco_repetido(dados)
+
         capa_url = dados.pop('capa_url', '')
         if capa_url and not dados.get('capa'):
             try:
