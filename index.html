@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="FAIXA — seu catálogo pessoal de discos, com reviews e avaliações.">
+  <meta name="theme-color" content="#131110">
+  <title>FAIXA — Catálogo de discos</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23131110'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%23332e29' stroke-width='1.5'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23ff5a36'/%3E%3Ccircle cx='16' cy='16' r='1.4' fill='%23131110'/%3E%3C/svg%3E">
+  <!-- Fontes (se estiver offline, o navegador usa as fontes do sistema) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="pular-link" href="#conteudo">Pular para o conteúdo</a>
+
+  <!-- ===================== LOGIN / CRIAR CONTA ===================== -->
+  <section class="acesso" id="tela-acesso" aria-labelledby="acesso-titulo" hidden>
+    <div class="acesso__marca">
+      <div class="marca marca--grande">
+        <span class="marca__disco" aria-hidden="true"></span>
+        <span class="marca__nome">FAIXA</span>
+      </div>
+      <p class="acesso__slogan">Seu catálogo pessoal de discos.<br>Registre, escreva e avalie o que você ouve.</p>
+      <div class="acesso__arte" aria-hidden="true">
+        <span class="acesso__capa"></span>
+        <span class="acesso__vinil"></span>
+      </div>
+    </div>
+
+    <div class="acesso__painel">
+      <div class="acesso__caixa">
+        <h1 class="acesso__titulo" id="acesso-titulo" tabindex="-1">Entrar</h1>
+        <p class="acesso__sub" id="acesso-sub">Bem-vindo de volta! Entre para ver seus discos.</p>
+
+        <!-- Entrar -->
+        <form class="acesso__form" id="form-login" novalidate>
+          <div class="campo">
+            <label for="login-email">E-mail</label>
+            <input id="login-email" type="email" autocomplete="username" inputmode="email" aria-describedby="erro-login-email">
+            <p class="erro" id="erro-login-email"></p>
+          </div>
+          <div class="campo">
+            <label for="login-senha">Senha</label>
+            <div class="senha">
+              <input id="login-senha" type="password" autocomplete="current-password" aria-describedby="erro-login-senha">
+              <button class="senha__ver" type="button" aria-controls="login-senha" aria-pressed="false">Mostrar</button>
+            </div>
+            <p class="erro" id="erro-login-senha"></p>
+            <p class="acesso__esqueci"><button class="link" type="button" data-modo="esqueci">Esqueci minha senha</button></p>
+          </div>
+          <label class="checkbox">
+            <input id="login-lembrar" type="checkbox" checked>
+            <span>Manter conectado</span>
+          </label>
+          <p class="erro erro--geral" id="erro-login" role="alert"></p>
+          <button class="botao botao--primario botao--largo" type="submit">Entrar</button>
+          <p class="acesso__troca">Ainda não tem conta? <button class="link" type="button" data-modo="cadastro">Criar conta</button></p>
+        </form>
+
+        <!-- Criar conta -->
+        <form class="acesso__form" id="form-cadastro" novalidate hidden>
+          <div class="campo">
+            <label for="cad-nome">Nome</label>
+            <input id="cad-nome" type="text" autocomplete="name" maxlength="80" aria-describedby="erro-cad-nome">
+            <p class="erro" id="erro-cad-nome"></p>
+          </div>
+          <div class="campo">
+            <label for="cad-email">E-mail</label>
+            <input id="cad-email" type="email" autocomplete="username" inputmode="email" maxlength="150" aria-describedby="erro-cad-email">
+            <p class="erro" id="erro-cad-email"></p>
+          </div>
+          <div class="campo">
+            <label for="cad-senha">Senha</label>
+            <div class="senha">
+              <input id="cad-senha" type="password" autocomplete="new-password" aria-describedby="ajuda-cad-senha erro-cad-senha">
+              <button class="senha__ver" type="button" aria-controls="cad-senha" aria-pressed="false">Mostrar</button>
+            </div>
+            <p class="ajuda" id="ajuda-cad-senha">Mínimo de 6 caracteres.</p>
+            <p class="erro" id="erro-cad-senha"></p>
+          </div>
+          <div class="campo">
+            <label for="cad-confirmar">Confirmar senha</label>
+            <input id="cad-confirmar" type="password" autocomplete="new-password" aria-describedby="erro-cad-confirmar">
+            <p class="erro" id="erro-cad-confirmar"></p>
+          </div>
+          <p class="erro erro--geral" id="erro-cadastro" role="alert"></p>
+          <button class="botao botao--primario botao--largo" type="submit">Criar conta</button>
+          <p class="acesso__troca">Já tem conta? <button class="link" type="button" data-modo="login">Entrar</button></p>
+        </form>
+
+        <!-- Esqueci a senha, passo 1: pedir o código -->
+        <form class="acesso__form" id="form-esqueci" novalidate hidden>
+          <div class="campo">
+            <label for="esq-email">E-mail da conta</label>
+            <input id="esq-email" type="email" autocomplete="username" inputmode="email" aria-describedby="erro-esq-email">
+            <p class="erro" id="erro-esq-email"></p>
+          </div>
+          <p class="erro erro--geral" id="erro-esqueci" role="alert"></p>
+          <button class="botao botao--primario botao--largo" type="submit">Enviar código</button>
+          <p class="acesso__troca">Lembrou a senha? <button class="link" type="button" data-modo="login">Entrar</button></p>
+        </form>
+
+        <!-- Esqueci a senha, passo 2: código + nova senha -->
+        <form class="acesso__form" id="form-redefinir" novalidate hidden>
+          <p class="acesso__aviso" id="redef-aviso" role="status"></p>
+          <div class="campo">
+            <label for="redef-codigo">Código de 6 números</label>
+            <input id="redef-codigo" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="\d{6}" aria-describedby="erro-redef-codigo">
+            <p class="erro" id="erro-redef-codigo"></p>
+          </div>
+          <div class="campo">
+            <label for="redef-senha">Nova senha</label>
+            <div class="senha">
+              <input id="redef-senha" type="password" autocomplete="new-password" aria-describedby="ajuda-redef-senha erro-redef-senha">
+              <button class="senha__ver" type="button" aria-controls="redef-senha" aria-pressed="false">Mostrar</button>
+            </div>
+            <p class="ajuda" id="ajuda-redef-senha">Mínimo de 6 caracteres.</p>
+            <p class="erro" id="erro-redef-senha"></p>
+          </div>
+          <div class="campo">
+            <label for="redef-confirmar">Confirmar nova senha</label>
+            <input id="redef-confirmar" type="password" autocomplete="new-password" aria-describedby="erro-redef-confirmar">
+            <p class="erro" id="erro-redef-confirmar"></p>
+          </div>
+          <p class="erro erro--geral" id="erro-redefinir" role="alert"></p>
+          <button class="botao botao--primario botao--largo" type="submit">Redefinir senha</button>
+          <p class="acesso__troca">Não recebeu? <button class="link" type="button" id="redef-reenviar">Enviar outro código</button></p>
+          <p class="acesso__troca"><button class="link" type="button" data-modo="login">Voltar para o login</button></p>
+        </form>
+
+        <p class="acesso__nota">Sua conta e seus discos ficam salvos no servidor do FAIXA. Entre de qualquer navegador.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== CABEÇALHO ===================== -->
+  <header class="topo">
+    <div class="topo__interno">
+      <button class="botao-icone topo__menu" id="botao-menu" type="button"
+              aria-label="Abrir menu" aria-expanded="false" aria-controls="menu-principal">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+
+      <a class="marca" href="#/" aria-label="FAIXA — página inicial">
+        <span class="marca__disco" aria-hidden="true"></span>
+        <span class="marca__nome">FAIXA</span>
+      </a>
+
+      <nav class="menu" id="menu-principal" aria-label="Navegação principal">
+        <a href="#/" data-rota="">Início</a>
+        <a href="#/adicionar" data-rota="adicionar">Adicionar</a>
+        <a href="#/sobre" data-rota="sobre">Sobre</a>
+        <a class="menu__perfil" href="#/perfil" data-rota="perfil">Meu perfil</a>
+        <button class="menu__sair" id="menu-sair" type="button">Sair</button>
+      </nav>
+
+      <div class="busca" role="search">
+        <label class="sr-only" for="busca">Buscar discos por nome ou artista</label>
+        <input class="busca__campo" id="busca" type="search" placeholder="Buscar…" autocomplete="off" maxlength="150">
+        <svg class="busca__icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+      </div>
+
+      <button class="botao-icone topo__buscar" id="botao-buscar" type="button" aria-label="Buscar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+      </button>
+
+      <div class="usuario">
+        <a class="usuario__link" href="#/perfil" id="usuario-link" aria-label="Meu perfil">
+          <span class="avatar usuario__avatar" id="usuario-avatar" aria-hidden="true"></span>
+          <span class="usuario__nome" id="usuario-nome"></span>
+        </a>
+        <button class="botao-icone usuario__sair" id="botao-sair" type="button" aria-label="Sair da conta" title="Sair">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3M16 17l5-5-5-5M21 12H9"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="conteudo" class="conteudo">
+
+    <!-- ===================== CATÁLOGO ===================== -->
+    <section class="view view-catalogo" data-view="catalogo" aria-labelledby="titulo-catalogo">
+      <aside class="filtros" aria-label="Filtros">
+        <h2 class="filtros__titulo">Filtros</h2>
+
+        <div class="filtros__campos">
+          <div class="campo">
+            <label for="filtro-genero">Gênero</label>
+            <select id="filtro-genero">
+              <option value="">Todos</option>
+            </select>
+          </div>
+
+          <div class="campo">
+            <label for="filtro-nota">Nota mínima</label>
+            <select id="filtro-nota">
+              <option value="0">Todas</option>
+              <option value="5">★★★★★ (5)</option>
+              <option value="4">★★★★ ou mais</option>
+              <option value="3">★★★ ou mais</option>
+              <option value="2">★★ ou mais</option>
+              <option value="1">★ ou mais</option>
+            </select>
+          </div>
+
+          <div class="campo">
+            <label for="filtro-ordem">Ordenar por</label>
+            <select id="filtro-ordem">
+              <option value="recentes">Mais recentes</option>
+              <option value="nota">Maior nota</option>
+              <option value="nome">Nome (A–Z)</option>
+              <option value="ano">Ano de lançamento</option>
+            </select>
+          </div>
+        </div>
+
+        <button class="botao botao--texto filtros__limpar" id="limpar-filtros" type="button" hidden>
+          Limpar filtros
+        </button>
+      </aside>
+
+      <div class="catalogo">
+        <div class="catalogo__cabecalho">
+          <div>
+            <h1 class="titulo-pagina" id="titulo-catalogo" tabindex="-1">Meus discos</h1>
+            <p class="catalogo__contagem" id="contagem" aria-live="polite"></p>
+          </div>
+          <a class="botao botao--primario" href="#/adicionar">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            Adicionar disco
+          </a>
+        </div>
+
+        <ul class="grade" id="lista-discos" aria-label="Discos cadastrados"></ul>
+
+        <!-- Estado vazio: catálogo sem nenhum disco -->
+        <div class="vazio" id="vazio-catalogo" hidden>
+          <div class="vazio__arte" aria-hidden="true"><span></span></div>
+          <h2>Seu catálogo está vazio</h2>
+          <p>Cadastre o primeiro disco que você ouviu e dê a sua nota.</p>
+          <a class="botao botao--primario" href="#/adicionar">Adicionar primeiro disco</a>
+        </div>
+
+        <!-- Estado vazio: busca/filtros sem resultado -->
+        <div class="vazio" id="vazio-busca" hidden>
+          <div class="vazio__arte vazio__arte--busca" aria-hidden="true"><span></span></div>
+          <h2>Nenhum disco encontrado</h2>
+          <p>Tente ajustar os filtros ou buscar por outro termo.</p>
+          <button class="botao botao--secundario" id="limpar-filtros-vazio" type="button">Limpar filtros</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== FORMULÁRIO (adicionar / editar) ===================== -->
+    <section class="view view-form" data-view="form" aria-labelledby="titulo-form" hidden>
+      <a class="voltar" href="#/" id="form-voltar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+        Voltar
+      </a>
+      <h1 class="titulo-pagina" id="titulo-form" tabindex="-1">Adicionar novo disco</h1>
+
+      <!-- Preenchimento automático pelo Deezer (melhoria opcional, só ao adicionar) -->
+      <section class="deezer" id="deezer" aria-labelledby="deezer-titulo">
+        <form class="deezer__busca" id="form-deezer" role="search" novalidate>
+          <div>
+            <h2 class="deezer__titulo" id="deezer-titulo">Preencher pelo Deezer <span class="opcional">(opcional)</span></h2>
+            <p class="ajuda">Busque o álbum e escolha um resultado para preencher nome, artista, ano e capa. Gênero e nota ficam com você.</p>
+          </div>
+          <div class="deezer__linha">
+            <label class="sr-only" for="deezer-termo">Nome do álbum para buscar no Deezer</label>
+            <input id="deezer-termo" type="search" placeholder="Ex.: Clube da Esquina" maxlength="100" autocomplete="off">
+            <button class="botao botao--secundario" id="deezer-buscar" type="submit">Buscar</button>
+          </div>
+        </form>
+        <p class="deezer__status" id="deezer-status" role="status" aria-live="polite"></p>
+        <ul class="deezer__resultados" id="deezer-resultados" aria-label="Resultados do Deezer"></ul>
+      </section>
+
+      <form class="form" id="form-disco" novalidate>
+        <!-- Capa -->
+        <div class="form__capa">
+          <div class="capa-upload" id="capa-upload">
+            <div class="capa capa-upload__previa" id="capa-previa"></div>
+            <div class="capa-upload__processando" id="capa-processando" hidden>Processando imagem…</div>
+          </div>
+          <div class="capa-upload__acoes">
+            <label class="botao botao--secundario" for="capa-input" id="capa-rotulo">Selecionar imagem</label>
+            <input class="sr-only" id="capa-input" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="capa-ajuda capa-erro">
+            <button class="botao botao--texto" id="capa-remover" type="button" hidden>Remover capa</button>
+          </div>
+          <p class="ajuda" id="capa-ajuda">JPG, PNG ou WEBP, até 5 MB. Você também pode arrastar a imagem até aqui.</p>
+          <p class="erro" id="capa-erro" role="alert"></p>
+        </div>
+
+        <!-- Dados -->
+        <div class="form__dados">
+          <div class="campo">
+            <label for="nome">Nome do disco <span class="obrigatorio" aria-hidden="true">*</span></label>
+            <input id="nome" name="nome" type="text" maxlength="150" required autocomplete="off" aria-describedby="erro-nome">
+            <p class="erro" id="erro-nome"></p>
+          </div>
+
+          <div class="campo">
+            <label for="artista">Artista <span class="opcional">(opcional)</span></label>
+            <input id="artista" name="artista" type="text" maxlength="150" autocomplete="off" aria-describedby="erro-artista">
+            <p class="erro" id="erro-artista"></p>
+          </div>
+
+          <div class="form__linha">
+            <div class="campo campo--ano">
+              <label for="ano">Ano de lançamento <span class="obrigatorio" aria-hidden="true">*</span></label>
+              <input id="ano" name="ano" type="number" inputmode="numeric" required aria-describedby="erro-ano">
+              <p class="erro" id="erro-ano"></p>
+            </div>
+
+            <div class="campo campo--genero">
+              <label for="genero">Gênero <span class="obrigatorio" aria-hidden="true">*</span></label>
+              <select id="genero" name="genero" required aria-describedby="erro-genero">
+                <option value="">Selecione…</option>
+              </select>
+              <p class="erro" id="erro-genero"></p>
+            </div>
+          </div>
+
+          <fieldset class="campo campo--nota" aria-describedby="erro-nota">
+            <legend>Nota <span class="obrigatorio" aria-hidden="true">*</span></legend>
+            <div class="avaliacao-entrada">
+              <div class="avaliacao" id="avaliacao"></div>
+              <span class="avaliacao__rotulo" id="nota-rotulo">Selecione uma nota</span>
+            </div>
+            <p class="erro" id="erro-nota"></p>
+          </fieldset>
+
+          <div class="campo">
+            <label for="review">Review <span class="opcional">(opcional)</span></label>
+            <textarea id="review" name="review" rows="6" maxlength="5000"
+                      placeholder="O que você achou do disco? Faixas favoritas, impressões…"
+                      aria-describedby="review-contador erro-review"></textarea>
+            <div class="campo__rodape">
+              <p class="erro" id="erro-review"></p>
+              <span class="contador" id="review-contador">0 / 5000</span>
+            </div>
+          </div>
+
+          <p class="ajuda"><span class="obrigatorio" aria-hidden="true">*</span> Campos obrigatórios</p>
+
+          <div class="form__acoes">
+            <a class="botao botao--secundario" href="#/" id="form-cancelar">Cancelar</a>
+            <button class="botao botao--primario" id="form-salvar" type="submit">Salvar</button>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <!-- ===================== DETALHES ===================== -->
+    <section class="view view-detalhes" data-view="detalhes" aria-labelledby="det-nome" hidden>
+      <a class="voltar" href="#/">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+        Voltar ao catálogo
+      </a>
+
+      <article class="detalhes">
+        <div class="detalhes__capa-wrap">
+          <div class="capa detalhes__capa" id="det-capa"></div>
+          <span class="detalhes__vinil" aria-hidden="true"></span>
+        </div>
+
+        <div class="detalhes__info">
+          <p class="detalhes__genero chip" id="det-genero"></p>
+          <h1 class="detalhes__nome" id="det-nome" tabindex="-1"></h1>
+          <p class="detalhes__artista" id="det-artista"></p>
+
+          <dl class="detalhes__ficha">
+            <div><dt>Lançamento</dt><dd id="det-ano"></dd></div>
+            <div><dt>Nota</dt><dd id="det-nota"></dd></div>
+          </dl>
+
+          <h2 class="detalhes__subtitulo">Review</h2>
+          <div class="detalhes__review" id="det-review"></div>
+
+          <p class="detalhes__datas" id="det-datas"></p>
+
+          <div class="detalhes__acoes">
+            <a class="botao botao--secundario" id="det-editar" href="#">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></svg>
+              Editar
+            </a>
+            <button class="botao botao--perigo" id="det-excluir" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
+              Excluir
+            </button>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- ===================== SOBRE ===================== -->
+    <section class="view view-sobre" data-view="sobre" aria-labelledby="titulo-sobre" hidden>
+      <div class="sobre">
+        <h1 class="titulo-pagina" id="titulo-sobre" tabindex="-1">Sobre o FAIXA</h1>
+        <p class="sobre__lead">O FAIXA é um catálogo pessoal para quem gosta de música: registre os discos que você ouve, escreva o que achou e dê uma nota de 1 a 5 estrelas.</p>
+
+        <p class="sobre__rodape">Projeto acadêmico da disciplina de Programação Web.</p>
+      </div>
+    </section>
+    <!-- ===================== PERFIL ===================== -->
+    <section class="view view-perfil" data-view="perfil" aria-labelledby="perfil-nome" hidden>
+      <div class="perfil">
+        <!-- Visualização -->
+        <div class="perfil__ver" id="perfil-ver">
+          <header class="perfil__cabecalho">
+            <div class="avatar avatar--grande" id="perfil-avatar"></div>
+            <div class="perfil__identidade">
+              <p class="perfil__rotulo">Perfil</p>
+              <h1 class="perfil__nome" id="perfil-nome" tabindex="-1"></h1>
+              <p class="perfil__email" id="perfil-email"></p>
+              <p class="perfil__desde" id="perfil-desde"></p>
+            </div>
+            <a class="botao botao--secundario perfil__editar" href="#/perfil/editar">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></svg>
+              Editar perfil
+            </a>
+          </header>
+
+          <section class="perfil__bloco" aria-labelledby="perfil-bio-titulo">
+            <h2 id="perfil-bio-titulo">Bio</h2>
+            <p class="perfil__bio" id="perfil-bio"></p>
+          </section>
+
+          <dl class="perfil__numeros">
+            <div><dt>Discos</dt><dd id="perfil-total"></dd></div>
+            <div><dt>Nota média</dt><dd id="perfil-media"></dd></div>
+            <div><dt>Gênero favorito</dt><dd id="perfil-genero"></dd></div>
+          </dl>
+
+          <section class="perfil__bloco" aria-labelledby="perfil-destaques-titulo">
+            <h2 id="perfil-destaques-titulo">Mais bem avaliados</h2>
+            <ul class="grade perfil__destaques" id="perfil-destaques" aria-label="Discos mais bem avaliados"></ul>
+            <p class="perfil__vazio" id="perfil-destaques-vazio" hidden>
+              Você ainda não cadastrou discos. <a href="#/adicionar">Adicionar o primeiro</a>
+            </p>
+          </section>
+        </div>
+
+        <!-- Edição -->
+        <form class="perfil__form" id="form-perfil" novalidate hidden>
+          <a class="voltar" href="#/perfil">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+            Voltar ao perfil
+          </a>
+          <h1 class="titulo-pagina" id="titulo-perfil-editar" tabindex="-1">Editar perfil</h1>
+
+          <div class="perfil__foto">
+            <div class="avatar avatar--grande" id="perfil-foto-previa"></div>
+            <!-- Foto de perfil desativada: o back-end ainda não tem campo para ela -->
+            <div class="perfil__foto-acoes" hidden>
+              <label class="botao botao--secundario" for="perfil-foto-input" id="perfil-foto-rotulo" tabindex="0">Escolher foto</label>
+              <input class="sr-only" id="perfil-foto-input" type="file" accept="image/jpeg,image/png,image/webp" tabindex="-1">
+              <button class="botao botao--texto" id="perfil-foto-remover" type="button" hidden>Remover foto</button>
+              <p class="ajuda">JPG, PNG ou WEBP, até 5 MB.</p>
+              <p class="erro" id="erro-perfil-foto" role="alert"></p>
+            </div>
+          </div>
+
+          <div class="campo">
+            <label for="perfil-nome-campo">Nome <span class="obrigatorio" aria-hidden="true">*</span></label>
+            <input id="perfil-nome-campo" type="text" maxlength="80" autocomplete="name" aria-describedby="erro-perfil-nome-campo">
+            <p class="erro" id="erro-perfil-nome-campo"></p>
+          </div>
+
+          <div class="campo">
+            <label for="perfil-email-campo">E-mail</label>
+            <input id="perfil-email-campo" type="email" readonly aria-describedby="ajuda-perfil-email">
+            <p class="ajuda" id="ajuda-perfil-email">O e-mail é usado para entrar e não pode ser alterado.</p>
+          </div>
+
+          <div class="campo">
+            <label for="perfil-bio-campo">Bio <span class="opcional">(opcional)</span></label>
+            <textarea id="perfil-bio-campo" rows="5" maxlength="300"
+                      placeholder="Conte um pouco sobre você e o que gosta de ouvir…"
+                      aria-describedby="perfil-bio-contador erro-perfil-bio-campo"></textarea>
+            <div class="campo__rodape">
+              <p class="erro" id="erro-perfil-bio-campo"></p>
+              <span class="contador" id="perfil-bio-contador">0 / 300</span>
+            </div>
+          </div>
+
+          <div class="form__acoes">
+            <a class="botao botao--secundario" href="#/perfil">Cancelar</a>
+            <button class="botao botao--primario" id="perfil-salvar" type="submit">Salvar alterações</button>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===================== MODAL DE EXCLUSÃO ===================== -->
+  <dialog class="modal" id="modal-excluir" aria-labelledby="modal-titulo" aria-describedby="modal-texto">
+    <form method="dialog" class="modal__conteudo">
+      <button class="botao-icone modal__fechar" value="cancelar" aria-label="Fechar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+      <h2 id="modal-titulo">Excluir disco</h2>
+      <p id="modal-texto">Tem certeza que deseja excluir este disco?</p>
+      <div class="modal__acoes">
+        <button class="botao botao--secundario" value="cancelar" autofocus>Cancelar</button>
+        <button class="botao botao--perigo-cheio" value="confirmar" id="modal-confirmar">Excluir</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Avisos (toasts) -->
+  <div class="avisos" id="avisos" aria-live="polite" aria-atomic="false"></div>
+
+  <!-- Modelo do card de disco (preenchido pelo script.js) -->
+  <template id="tpl-card">
+    <li class="card">
+      <a class="card__link">
+        <div class="card__capa-wrap">
+          <span class="card__vinil" aria-hidden="true"></span>
+          <div class="capa card__capa"></div>
+        </div>
+        <div class="card__info">
+          <h3 class="card__nome"></h3>
+          <p class="card__meta"></p>
+          <div class="card__rodape">
+            <span class="chip card__genero"></span>
+            <span class="card__estrelas"></span>
+          </div>
+        </div>
+        <svg class="card__seta" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+      </a>
+    </li>
+  </template>
+
+  <script src="script.js"></script>
+</body>
+</html>
