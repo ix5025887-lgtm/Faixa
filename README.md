@@ -249,6 +249,7 @@ Authorization: Token <token recebido no login ou no cadastro>
 | POST | `auth/logout/`  | invalida o token atual |
 | GET | `auth/perfil/`  | dados do usuário logado |
 | PATCH | `auth/perfil/`  | altera `nome` e/ou `bio` |
+| DELETE | `auth/perfil/excluir/`  | exclui a conta com todos os discos e capas; exige `senha` (a atual) no corpo e devolve 204 |
 | POST | `auth/senha/esqueci/` | envia o código de 6 números para o `email` |
 | POST | `auth/senha/redefinir/` | troca a senha com `email`, `codigo` e `nova_senha`, e devolve o token |
 
@@ -329,7 +330,8 @@ consegue gravar dados fora das regras.
 - **Login por token**: o navegador guarda apenas o token, e o "Sair" o invalida no servidor.
 - **Segredos no `.env`**: senha do banco, chave do Django e senha do e-mail ficam fora do código e do Git.
 - **Capas conferidas de verdade**: a extensão sozinha não basta; o Pillow abre a imagem e confere o formato real.
-- **Limite de tentativas**: 20 por minuto em cadastro, login e recuperação de senha; 30 por minuto nas buscas do Deezer.
+- **Limite de tentativas**: 20 por minuto em cadastro, login, recuperação de senha e exclusão de conta; 30 por minuto nas buscas do Deezer.
+- **Exclusão de conta**: exige a senha atual, mesmo com o usuário logado. As capas dos discos são apagadas da pasta `media/capas/` só depois que a exclusão no banco é confirmada, e o token deixa de valer.
 - **Esqueci a senha**:
   - o código vale por 15 minutos, uma única vez, com no máximo 5 tentativas;
   - o banco guarda só o hash do código;
@@ -341,9 +343,9 @@ consegue gravar dados fora das regras.
 
 ## Testes automatizados
 
-São 35 testes que cobrem autenticação, CRUD de discos, validações, capas,
-busca e filtros, Deezer (com respostas simuladas, sem usar a internet) e
-recuperação de senha.
+São 47 testes que cobrem autenticação, CRUD de discos, validações, capas,
+discos repetidos, busca e filtros, Deezer (com respostas simuladas, sem usar
+a internet), recuperação de senha e exclusão de conta.
 
 ```powershell
 backend\.venv\Scripts\python backend\manage.py test catalogo

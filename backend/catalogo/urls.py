@@ -14,6 +14,7 @@ urlpatterns = [
     path('auth/login/', views.login, name='login'),
     path('auth/logout/', views.logout, name='logout'),
     path('auth/perfil/', views.perfil, name='perfil'),
+    path('auth/perfil/excluir/', views.excluir_conta, name='excluir-conta'),
     path('auth/senha/esqueci/', views.esqueci_senha, name='esqueci-senha'),
     path('auth/senha/redefinir/', views.redefinir_senha_com_codigo, name='redefinir-senha'),
     path('deezer/buscar/', views.buscar_deezer, name='deezer-buscar'),

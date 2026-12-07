@@ -17,6 +17,7 @@ from django.test import override_settings
 from django.utils import timezone
 from PIL import Image
 from rest_framework import status
+from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 from .models import Disco, Usuario
@@ -521,3 +522,72 @@ class DiscoRepetidoTeste(BaseTeste):
         with self.assertRaises(IntegrityError), transaction.atomic():
             Disco.objects.create(usuario=self.usuario, nome='Clube da Esquina',
                                  artista='Milton Nascimento', ano=1972, genero='MPB', nota=5)
+
+
+# ---------------------------------------------------------------------------
+# Exclusão de conta: exige a senha atual, apaga as capas da pasta media/,
+# invalida o token e devolve 204.
+# ---------------------------------------------------------------------------
+
+class ExcluirContaTeste(BaseTeste):
+    URL = '/api/auth/perfil/excluir/'
+
+    def setUp(self):
+        super().setUp()
+        self.usuario = self.entrar_como()  # senha: senha-boa-123
+        self.token = Token.objects.get(user=self.usuario).key
+        for i, (nome, formato) in enumerate([('a.jpg', 'JPEG'), ('b.png', 'PNG')]):
+            self.client.post('/api/discos/', dados_disco(nome=f'Disco {i}', capa=criar_imagem(nome, formato)),
+                             format='multipart')
+        self.client.post('/api/discos/', dados_disco(nome='Sem capa'), format='json')
+        self.capas = [d.capa.name for d in Disco.objects.exclude(capa='')]
+
+    def excluir(self, corpo):
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.delete(self.URL, corpo, format='json')
+
+    def test_exclui_conta_discos_capas_e_token(self):
+        armazenamento = Disco.objects.first().capa.storage
+        self.assertEqual(len(self.capas), 2)
+        self.assertTrue(all(armazenamento.exists(c) for c in self.capas))
+
+        resposta = self.excluir({'senha': 'senha-boa-123'})
+
+        self.assertEqual(resposta.status_code, 204)
+        self.assertEqual(resposta.content, b'')
+        self.assertFalse(Usuario.objects.filter(pk=self.usuario.pk).exists())
+        self.assertFalse(Disco.objects.exists())
+        self.assertFalse(Token.objects.filter(key=self.token).exists())
+        self.assertFalse(any(armazenamento.exists(c) for c in self.capas))
+        # O token antigo não funciona mais
+        self.assertEqual(self.client.get('/api/auth/perfil/').status_code, 401)
+
+    def test_senha_errada_nao_apaga_nada(self):
+        resposta = self.excluir({'senha': 'errada'})
+        self.assertEqual(resposta.status_code, 400)
+        self.assertEqual(resposta.data['senha'][0], 'Senha incorreta.')
+        self.assertTrue(Usuario.objects.filter(pk=self.usuario.pk).exists())
+        self.assertEqual(Disco.objects.count(), 3)
+        armazenamento = Disco.objects.first().capa.storage
+        self.assertTrue(all(armazenamento.exists(c) for c in self.capas))
+
+    def test_senha_obrigatoria(self):
+        self.assertIn('senha', self.excluir({}).data)
+        self.assertIn('senha', self.excluir({'senha': ''}).data)
+        self.assertTrue(Usuario.objects.filter(pk=self.usuario.pk).exists())
+
+    def test_exige_login(self):
+        self.client.credentials()
+        self.assertEqual(self.excluir({'senha': 'senha-boa-123'}).status_code, 401)
+        self.assertTrue(Usuario.objects.filter(pk=self.usuario.pk).exists())
+
+    def test_outros_usuarios_nao_sao_afetados(self):
+        bia = Usuario.objects.create_user('bia@exemplo.com', 'senha-bia-123', nome='Bia')
+        Disco.objects.create(usuario=bia, nome='Disco da Bia', ano=2000, genero='Rock', nota=4)
+        self.assertEqual(self.excluir({'senha': 'senha-boa-123'}).status_code, 204)
+        self.assertTrue(Usuario.objects.filter(pk=bia.pk).exists())
+        self.assertEqual(Disco.objects.filter(usuario=bia).count(), 1)
+
+    def test_outros_metodos_nao_sao_aceitos(self):
+        self.assertEqual(self.client.post(self.URL, {'senha': 'senha-boa-123'}, format='json').status_code, 405)
+        self.assertTrue(Usuario.objects.filter(pk=self.usuario.pk).exists())

@@ -129,6 +129,29 @@ class LoginSerializer(serializers.Serializer):
         return dados
 
 
+class ExcluirContaSerializer(serializers.Serializer):
+    """Confirma a senha atual antes de excluir a conta (RNF05).
+
+    Mesmo com o token, a senha é exigida: assim, alguém que pegue o
+    computador com a sessão aberta não consegue apagar a conta.
+    """
+
+    senha = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        error_messages={
+            'required': 'Digite sua senha atual para confirmar.',
+            'blank': 'Digite sua senha atual para confirmar.',
+        },
+    )
+
+    def validate_senha(self, senha):
+        usuario = self.context['request'].user
+        if not usuario.check_password(senha):
+            raise serializers.ValidationError('Senha incorreta.')
+        return senha
+
+
 # ---------------------------------------------------------------------------
 # Discos
 # ---------------------------------------------------------------------------

@@ -9,6 +9,7 @@ Autenticação e perfil
 - POST   auth/logout/     invalida o token atual
 - GET    auth/perfil/     dados do usuário logado
 - PATCH  auth/perfil/     altera nome e/ou bio
+- DELETE auth/perfil/excluir/   exclui a conta, os discos e as capas (exige a senha atual)
 - POST   auth/senha/esqueci/    envia um código de 6 dígitos ao e-mail (extra)
 - POST   auth/senha/redefinir/  troca a senha usando o código e já devolve o token (extra)
 
@@ -44,6 +45,7 @@ from .serializers import (
     CadastroSerializer,
     DiscoSerializer,
     EsqueciSenhaSerializer,
+    ExcluirContaSerializer,
     LoginSerializer,
     RedefinirSenhaSerializer,
     UsuarioSerializer,
@@ -122,6 +124,34 @@ def perfil(request):
     serializer.is_valid(raise_exception=True)
     serializer.save()
     return Response(serializer.data)
+
+
+@api_view(['DELETE'])
+@permission_classes([IsAuthenticated])
+@throttle_classes([LimiteAutenticacao])  # dificulta tentar várias senhas seguidas
+def excluir_conta(request):
+    """Exclui a conta do usuário logado, com todos os discos e capas.
+
+    Corpo da requisição (JSON): {"senha": "<senha atual>"}
+    Resposta: 204 sem conteúdo. Senha errada ou ausente: 400.
+    """
+    serializer = ExcluirContaSerializer(data=request.data, context={'request': request})
+    serializer.is_valid(raise_exception=True)
+    usuario = request.user
+
+    # 1. Agenda a remoção dos arquivos das capas em media/capas/ (RNF07).
+    #    Os arquivos só são apagados depois que a exclusão no banco for
+    #    confirmada: se algo falhar no meio, nenhuma capa se perde (RNF06).
+    for disco in usuario.discos.exclude(capa=''):
+        apagar_arquivo_depois_de_salvar(disco.capa.storage, disco.capa.name)
+
+    # 2. Invalida o token de login.
+    Token.objects.filter(user=usuario).delete()
+
+    # 3. Exclui o usuário. Os discos e os códigos de recuperação saem junto
+    #    (on_delete=CASCADE nos models).
+    usuario.delete()
+    return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 # ---------------------------------------------------------------------------
