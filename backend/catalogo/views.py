@@ -273,33 +273,7 @@ class DiscoViewSet(viewsets.ModelViewSet):
         # Os filtros só valem para a listagem.
         if self.action != 'list':
             return discos
-
-        parametros = self.request.query_params
-
-        busca = parametros.get('busca', '').strip()
-        if busca:
-            # O collation utf8mb4_unicode_ci do MySQL já ignora acentos e
-            # maiúsculas, então "acao" encontra "Ação".
-            discos = discos.filter(Q(nome__icontains=busca) | Q(artista__icontains=busca))
-
-        genero = parametros.get('genero', '').strip()
-        if genero:
-            if genero not in GENEROS:
-                raise ValidationError({'genero': 'Escolha um gênero da lista.'})
-            discos = discos.filter(genero=genero)
-
-        nota = ler_nota(parametros, 'nota')
-        if nota is not None:
-            discos = discos.filter(nota=nota)
-
-        nota_min = ler_nota(parametros, 'nota_min')
-        if nota_min is not None:
-            discos = discos.filter(nota__gte=nota_min)
-
-        ordem = parametros.get('ordem', 'recentes').strip() or 'recentes'
-        if ordem not in ORDENACOES:
-            raise ValidationError({'ordem': 'Use recentes, nota, nome ou ano.'})
-        return discos.order_by(*ORDENACOES[ordem])
+        return filtrar_discos(discos, self.request.query_params)
 
     def perform_create(self, serializer):
         # O dono do disco é sempre quem está logado, nunca um valor enviado.
@@ -310,3 +284,34 @@ class DiscoViewSet(viewsets.ModelViewSet):
         if disco.capa:
             apagar_arquivo_depois_de_salvar(disco.capa.storage, disco.capa.name)
         disco.delete()
+
+
+def filtrar_discos(discos, parametros):
+    """Aplica busca, filtros e ordem da listagem (RF10, RF11).
+
+    Usada no catálogo do próprio usuário e na coleção de um amigo.
+    """
+    busca = parametros.get('busca', '').strip()
+    if busca:
+        # O collation utf8mb4_unicode_ci do MySQL já ignora acentos e
+        # maiúsculas, então "acao" encontra "Ação".
+        discos = discos.filter(Q(nome__icontains=busca) | Q(artista__icontains=busca))
+
+    genero = parametros.get('genero', '').strip()
+    if genero:
+        if genero not in GENEROS:
+            raise ValidationError({'genero': 'Escolha um gênero da lista.'})
+        discos = discos.filter(genero=genero)
+
+    nota = ler_nota(parametros, 'nota')
+    if nota is not None:
+        discos = discos.filter(nota=nota)
+
+    nota_min = ler_nota(parametros, 'nota_min')
+    if nota_min is not None:
+        discos = discos.filter(nota__gte=nota_min)
+
+    ordem = parametros.get('ordem', 'recentes').strip() or 'recentes'
+    if ordem not in ORDENACOES:
+        raise ValidationError({'ordem': 'Use recentes, nota, nome ou ano.'})
+    return discos.order_by(*ORDENACOES[ordem])

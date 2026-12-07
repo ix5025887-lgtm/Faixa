@@ -17,7 +17,7 @@ from PIL import Image
 from rest_framework import serializers
 
 from .deezer import ErroDeezer, baixar_capa
-from .models import GENEROS, Disco, Usuario
+from .models import GENEROS, Amizade, Disco, Usuario
 
 # Formatos reais de imagem aceitos para a capa, como o Pillow os identifica.
 FORMATOS_IMAGEM_ACEITOS = {'JPEG', 'PNG', 'WEBP'}
@@ -371,3 +371,66 @@ class RedefinirSenhaSerializer(serializers.Serializer):
         except ErroDjango as erro:
             raise serializers.ValidationError({'nova_senha': list(erro.messages)})
         return dados
+
+
+# ---------------------------------------------------------------------------
+# Amizades (extra, fora dos RFs oficiais)
+# ---------------------------------------------------------------------------
+
+def situacao_da_amizade(amizade, eu):
+    """Resume a relação com outra pessoa, do ponto de vista de "eu":
+    nenhuma, enviado (eu convidei), recebido (me convidaram) ou amigos."""
+    if amizade is None:
+        return 'nenhuma'
+    if amizade.status == Amizade.ACEITA:
+        return 'amigos'
+    return 'enviado' if amizade.remetente_id == eu.pk else 'recebido'
+
+
+class PessoaSerializer(serializers.ModelSerializer):
+    """Dados públicos de outro usuário: nunca mostra o e-mail.
+
+    Espera no contexto:
+    - "eu": o usuário logado;
+    - "amizades": dicionário {id da outra pessoa: Amizade} com as relações de "eu".
+    A consulta deve trazer total_discos (annotate com Count).
+    """
+
+    total_discos = serializers.IntegerField(read_only=True)
+    situacao = serializers.SerializerMethodField()
+    amizade_id = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Usuario
+        fields = ['id', 'nome', 'bio', 'total_discos', 'situacao', 'amizade_id']
+
+    def _amizade(self, pessoa):
+        return self.context.get('amizades', {}).get(pessoa.pk)
+
+    def get_situacao(self, pessoa):
+        return situacao_da_amizade(self._amizade(pessoa), self.context['eu'])
+
+    def get_amizade_id(self, pessoa):
+        amizade = self._amizade(pessoa)
+        return amizade.pk if amizade else None
+
+
+class ConviteSerializer(serializers.ModelSerializer):
+    """Um convite pendente, mostrando a outra pessoa envolvida."""
+
+    pessoa = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Amizade
+        fields = ['id', 'criado_em', 'pessoa']
+
+    def get_pessoa(self, amizade):
+        outro = amizade.outro_usuario(self.context['eu'])
+        return {'id': outro.pk, 'nome': outro.nome, 'bio': outro.bio}
+
+
+class EnviarConviteSerializer(serializers.Serializer):
+    usuario_id = serializers.UUIDField(error_messages={
+        'required': 'Informe para quem é o convite.',
+        'invalid': 'Usuário inválido.',
+    })

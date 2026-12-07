@@ -244,5 +244,7 @@ REST_FRAMEWORK = {
         'autenticacao': '20/minute',
         # Buscas no Deezer por usuário (a API pública tem limite de uso)
         'deezer': '30/minute',
+        # Buscas de outros usuários (dificulta varrer todos os cadastros)
+        'busca_pessoas': '60/minute',
     },
 }
