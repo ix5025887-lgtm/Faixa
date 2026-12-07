@@ -25,7 +25,7 @@ from django.core.validators import (
 )
 from django.db import models
 from django.db.models import Q
-from django.db.models.functions import Length
+from django.db.models.functions import Greatest, Least, Length
 from django.db.models.lookups import LessThanOrEqual
 from django.utils import timezone
 
@@ -296,3 +296,69 @@ class CodigoRecuperacao(models.Model):
             and self.tentativas < self.MAX_TENTATIVAS
             and timezone.now() < self.expira_em
         )
+
+
+# ---------------------------------------------------------------------------
+# Amizades (extra, fora dos RFs oficiais)
+# ---------------------------------------------------------------------------
+
+class Amizade(models.Model):
+    """Convite de amizade entre dois usuários.
+
+    - remetente: quem enviou o convite; destinatario: quem recebeu.
+    - status "pendente" até o destinatário aceitar; depois, "aceita".
+    - Recusar ou cancelar um convite apaga o registro.
+    - Se uma das contas for excluída, a amizade é apagada junto (CASCADE).
+
+    Regras que ficam na API, e não no banco:
+    - ninguém pode convidar a si mesmo. O MySQL não aceita uma restrição
+      CHECK em colunas que têm ON DELETE CASCADE, e a cascata é mais
+      importante aqui.
+    """
+
+    PENDENTE = 'pendente'
+    ACEITA = 'aceita'
+    OPCOES_STATUS = [(PENDENTE, 'Pendente'), (ACEITA, 'Aceita')]
+
+    remetente = models.ForeignKey(
+        Usuario,
+        on_delete=models.CASCADE,
+        related_name='convites_enviados',
+        verbose_name='quem enviou',
+    )
+    destinatario = models.ForeignKey(
+        Usuario,
+        on_delete=models.CASCADE,
+        related_name='convites_recebidos',
+        verbose_name='quem recebeu',
+    )
+    status = models.CharField('situação', max_length=10, choices=OPCOES_STATUS, default=PENDENTE)
+    criado_em = models.DateTimeField('enviado em', auto_now_add=True)
+    aceito_em = models.DateTimeField('aceito em', null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'amizade'
+        verbose_name_plural = 'amizades'
+        ordering = ['-criado_em']
+        constraints = [
+            # Um único registro por par de usuários, nos dois sentidos:
+            # se A já convidou B, B não pode criar outro convite para A.
+            # LEAST/GREATEST colocam o par sempre na mesma ordem.
+            models.UniqueConstraint(
+                Least('remetente', 'destinatario'),
+                Greatest('remetente', 'destinatario'),
+                name='amizade_unica_por_par',
+                violation_error_message='Já existe um convite ou amizade entre vocês.',
+            ),
+            models.CheckConstraint(
+                condition=Q(status__in=['pendente', 'aceita']),
+                name='amizade_status_valido',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.remetente.nome} → {self.destinatario.nome} ({self.status})'
+
+    def outro_usuario(self, usuario):
+        """Devolve a outra pessoa da amizade, do ponto de vista de "usuario"."""
+        return self.destinatario if self.remetente_id == usuario.pk else self.remetente

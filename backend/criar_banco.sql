@@ -16,6 +16,11 @@
 --   B) Só pelo Django: crie apenas o banco (seção 1) e rode
 --        python manage.py migrate
 --
+-- Exclusão em cascata: todas as chaves que apontam para catalogo_usuario usam
+-- ON DELETE CASCADE. Ao apagar um usuário, o banco apaga junto os discos,
+-- amizades, códigos, token e registros do admin dele. (As capas em
+-- media/capas/ só são apagadas pela exclusão de conta do sistema.)
+--
 -- O script pode ser rodado mais de uma vez: ele não apaga tabelas nem dados
 -- (usa CREATE ... IF NOT EXISTS).
 --
@@ -66,7 +71,7 @@ CREATE TABLE IF NOT EXISTS `catalogo_usuario` (
 -- As restrições CHECK repetem no banco as regras do sistema (RNF06).
 -- disco_unico_por_usuario impede o mesmo disco (nome + artista) duas vezes
 -- na mesma conta; o collation ignora maiúsculas e acentos.
--- A exclusão em cascata (usuário -> discos) é feita pelo Django.
+-- Se o usuário for apagado, os discos dele saem junto (ON DELETE CASCADE).
 CREATE TABLE IF NOT EXISTS `catalogo_disco` (
   `id` char(32) NOT NULL,
   `nome` varchar(150) NOT NULL,
@@ -82,7 +87,7 @@ CREATE TABLE IF NOT EXISTS `catalogo_disco` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `disco_unico_por_usuario` (`usuario_id`,`nome`,`artista`),
   KEY `disco_usuario_recentes` (`usuario_id`,`criado_em` DESC),
-  CONSTRAINT `catalogo_disco_usuario_id_d7ca7a28_fk_catalogo_usuario_id` FOREIGN KEY (`usuario_id`) REFERENCES `catalogo_usuario` (`id`),
+  CONSTRAINT `catalogo_disco_usuario_id_d7ca7a28_fk_catalogo_usuario_id` FOREIGN KEY (`usuario_id`) REFERENCES `catalogo_usuario` (`id`) ON DELETE CASCADE,
   CONSTRAINT `catalogo_disco_chk_1` CHECK ((`ano` >= 0)),
   CONSTRAINT `catalogo_disco_chk_2` CHECK ((`nota` >= 0)),
   CONSTRAINT `disco_ano_minimo` CHECK ((`ano` >= 1900)),
@@ -127,8 +132,27 @@ CREATE TABLE IF NOT EXISTS `catalogo_codigorecuperacao` (
   `usuario_id` char(32) NOT NULL,
   PRIMARY KEY (`id`),
   KEY `catalogo_codigorecup_usuario_id_c3652dbf_fk_catalogo_` (`usuario_id`),
-  CONSTRAINT `catalogo_codigorecup_usuario_id_c3652dbf_fk_catalogo_` FOREIGN KEY (`usuario_id`) REFERENCES `catalogo_usuario` (`id`),
+  CONSTRAINT `catalogo_codigorecup_usuario_id_c3652dbf_fk_catalogo_` FOREIGN KEY (`usuario_id`) REFERENCES `catalogo_usuario` (`id`) ON DELETE CASCADE,
   CONSTRAINT `catalogo_codigorecuperacao_chk_1` CHECK ((`tentativas` >= 0))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- catalogo_amizade: Amizades (extra). Quem enviou o convite (remetente), quem recebeu
+-- (destinatario) e a situação: pendente ou aceita. Recusar apaga o registro.
+-- amizade_unica_por_par usa LEAST/GREATEST para impedir A->B e B->A ao mesmo tempo.
+CREATE TABLE IF NOT EXISTS `catalogo_amizade` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `status` varchar(10) NOT NULL,
+  `criado_em` datetime(6) NOT NULL,
+  `aceito_em` datetime(6) DEFAULT NULL,
+  `destinatario_id` char(32) NOT NULL,
+  `remetente_id` char(32) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `amizade_unica_por_par` ((least(`remetente_id`,`destinatario_id`)),(greatest(`remetente_id`,`destinatario_id`))),
+  KEY `catalogo_amizade_destinatario_id_b78c355b_fk_catalogo_usuario_id` (`destinatario_id`),
+  KEY `catalogo_amizade_remetente_id_581e4fa2_fk_catalogo_usuario_id` (`remetente_id`),
+  CONSTRAINT `catalogo_amizade_destinatario_id_b78c355b_fk_catalogo_usuario_id` FOREIGN KEY (`destinatario_id`) REFERENCES `catalogo_usuario` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `catalogo_amizade_remetente_id_581e4fa2_fk_catalogo_usuario_id` FOREIGN KEY (`remetente_id`) REFERENCES `catalogo_usuario` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `amizade_status_valido` CHECK ((`status` in ('pendente','aceita')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- authtoken_token: Token de login de cada usuário (Django REST Framework).
@@ -139,7 +163,7 @@ CREATE TABLE IF NOT EXISTS `authtoken_token` (
   `user_id` char(32) NOT NULL,
   PRIMARY KEY (`key`),
   UNIQUE KEY `user_id` (`user_id`),
-  CONSTRAINT `authtoken_token_user_id_35299eff_fk_catalogo_usuario_id` FOREIGN KEY (`user_id`) REFERENCES `catalogo_usuario` (`id`)
+  CONSTRAINT `authtoken_token_user_id_35299eff_fk_catalogo_usuario_id` FOREIGN KEY (`user_id`) REFERENCES `catalogo_usuario` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- catalogo_usuario_groups: Ligação usuário <-> grupos de permissão do painel /admin/.
@@ -150,7 +174,7 @@ CREATE TABLE IF NOT EXISTS `catalogo_usuario_groups` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `catalogo_usuario_groups_usuario_id_group_id_c652ee89_uniq` (`usuario_id`,`group_id`),
   KEY `catalogo_usuario_groups_group_id_7cafbcae_fk_auth_group_id` (`group_id`),
-  CONSTRAINT `catalogo_usuario_gro_usuario_id_889da9da_fk_catalogo_` FOREIGN KEY (`usuario_id`) REFERENCES `catalogo_usuario` (`id`),
+  CONSTRAINT `catalogo_usuario_gro_usuario_id_889da9da_fk_catalogo_` FOREIGN KEY (`usuario_id`) REFERENCES `catalogo_usuario` (`id`) ON DELETE CASCADE,
   CONSTRAINT `catalogo_usuario_groups_group_id_7cafbcae_fk_auth_group_id` FOREIGN KEY (`group_id`) REFERENCES `auth_group` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -163,7 +187,7 @@ CREATE TABLE IF NOT EXISTS `catalogo_usuario_user_permissions` (
   UNIQUE KEY `catalogo_usuario_user_pe_usuario_id_permission_id_9b6b5abc_uniq` (`usuario_id`,`permission_id`),
   KEY `catalogo_usuario_use_permission_id_49290a54_fk_auth_perm` (`permission_id`),
   CONSTRAINT `catalogo_usuario_use_permission_id_49290a54_fk_auth_perm` FOREIGN KEY (`permission_id`) REFERENCES `auth_permission` (`id`),
-  CONSTRAINT `catalogo_usuario_use_usuario_id_95e50317_fk_catalogo_` FOREIGN KEY (`usuario_id`) REFERENCES `catalogo_usuario` (`id`)
+  CONSTRAINT `catalogo_usuario_use_usuario_id_95e50317_fk_catalogo_` FOREIGN KEY (`usuario_id`) REFERENCES `catalogo_usuario` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 
@@ -217,7 +241,7 @@ CREATE TABLE IF NOT EXISTS `django_admin_log` (
   KEY `django_admin_log_content_type_id_c4bce8eb_fk_django_co` (`content_type_id`),
   KEY `django_admin_log_user_id_c564eba6_fk_catalogo_usuario_id` (`user_id`),
   CONSTRAINT `django_admin_log_content_type_id_c4bce8eb_fk_django_co` FOREIGN KEY (`content_type_id`) REFERENCES `django_content_type` (`id`),
-  CONSTRAINT `django_admin_log_user_id_c564eba6_fk_catalogo_usuario_id` FOREIGN KEY (`user_id`) REFERENCES `catalogo_usuario` (`id`),
+  CONSTRAINT `django_admin_log_user_id_c564eba6_fk_catalogo_usuario_id` FOREIGN KEY (`user_id`) REFERENCES `catalogo_usuario` (`id`) ON DELETE CASCADE,
   CONSTRAINT `django_admin_log_chk_1` CHECK ((`action_flag` >= 0))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -282,6 +306,8 @@ FROM (
     UNION ALL SELECT 'authtoken', '0004_alter_tokenproxy_options'
     UNION ALL SELECT 'catalogo', '0002_codigorecuperacao'
     UNION ALL SELECT 'catalogo', '0003_disco_unico_por_usuario'
+    UNION ALL SELECT 'catalogo', '0004_amizade'
+    UNION ALL SELECT 'catalogo', '0005_cascata_no_banco'
 ) AS lista
 WHERE NOT EXISTS (
     SELECT 1 FROM django_migrations m WHERE m.app = lista.app AND m.name = lista.name

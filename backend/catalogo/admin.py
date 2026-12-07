@@ -3,7 +3,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 
-from .models import CodigoRecuperacao, Disco, Usuario
+from .models import Amizade, CodigoRecuperacao, Disco, Usuario
 
 
 @admin.register(Usuario)
@@ -39,3 +39,11 @@ class CodigoRecuperacaoAdmin(admin.ModelAdmin):
 
     def has_add_permission(self, request):
         return False
+
+
+@admin.register(Amizade)
+class AmizadeAdmin(admin.ModelAdmin):
+    list_display = ['remetente', 'destinatario', 'status', 'criado_em', 'aceito_em']
+    list_filter = ['status']
+    search_fields = ['remetente__nome', 'destinatario__nome']
+    readonly_fields = ['criado_em', 'aceito_em']
