@@ -74,11 +74,12 @@ class LimiteDeezer(UserRateThrottle):
     scope = 'deezer'
 
 
-def resposta_com_token(usuario, codigo=status.HTTP_200_OK):
+def resposta_com_token(request, usuario, codigo=status.HTTP_200_OK):
     """Monta a resposta padrão de login/cadastro: token + dados do usuário."""
     token, _ = Token.objects.get_or_create(user=usuario)
+    dados_usuario = UsuarioSerializer(usuario, context={'request': request}).data
     return Response(
-        {'token': token.key, 'usuario': UsuarioSerializer(usuario).data},
+        {'token': token.key, 'usuario': dados_usuario},
         status=codigo,
     )
 
@@ -94,7 +95,7 @@ def cadastro(request):
     serializer = CadastroSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)  # devolve 400 com os erros por campo
     usuario = serializer.save()
-    return resposta_com_token(usuario, status.HTTP_201_CREATED)
+    return resposta_com_token(request, usuario, status.HTTP_201_CREATED)
 
 
 @api_view(['POST'])
@@ -103,7 +104,7 @@ def cadastro(request):
 def login(request):
     serializer = LoginSerializer(data=request.data, context={'request': request})
     serializer.is_valid(raise_exception=True)
-    return resposta_com_token(serializer.validated_data['usuario'])
+    return resposta_com_token(request, serializer.validated_data['usuario'])
 
 
 @api_view(['POST'])
@@ -118,9 +119,11 @@ def logout(request):
 @permission_classes([IsAuthenticated])
 def perfil(request):
     if request.method == 'GET':
-        return Response(UsuarioSerializer(request.user).data)
+        return Response(UsuarioSerializer(request.user, context={'request': request}).data)
 
-    serializer = UsuarioSerializer(request.user, data=request.data, partial=True)
+    serializer = UsuarioSerializer(
+        request.user, data=request.data, partial=True, context={'request': request},
+    )
     serializer.is_valid(raise_exception=True)
     serializer.save()
     return Response(serializer.data)
@@ -144,6 +147,8 @@ def excluir_conta(request):
     #    confirmada: se algo falhar no meio, nenhuma capa se perde (RNF06).
     for disco in usuario.discos.exclude(capa=''):
         apagar_arquivo_depois_de_salvar(disco.capa.storage, disco.capa.name)
+    if usuario.foto:  # e a foto de perfil, em media/fotos/
+        apagar_arquivo_depois_de_salvar(usuario.foto.storage, usuario.foto.name)
 
     # 2. Invalida o token de login.
     Token.objects.filter(user=usuario).delete()
@@ -189,7 +194,7 @@ def redefinir_senha_com_codigo(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
     # Senha trocada: entra direto, com um token novo
-    return resposta_com_token(usuario)
+    return resposta_com_token(request, usuario)
 
 
 # ---------------------------------------------------------------------------

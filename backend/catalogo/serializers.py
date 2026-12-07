@@ -33,28 +33,99 @@ def apagar_arquivo_depois_de_salvar(armazenamento, nome):
         transaction.on_commit(lambda: armazenamento.delete(nome))
 
 
+def validar_imagem_enviada(arquivo, rotulo):
+    """Confere tamanho, extensão e conteúdo real de uma imagem (RNF10).
+
+    Usada na capa dos discos e na foto de perfil. A extensão sozinha não
+    basta: alguém pode renomear um GIF ou um arquivo qualquer para .jpg.
+    Por isso abrimos a imagem com o Pillow e verificamos o formato verdadeiro.
+    "rotulo" entra nas mensagens: "A capa" ou "A foto".
+    """
+    if arquivo is None:
+        return arquivo
+
+    if arquivo.size > settings.TAMANHO_MAXIMO_CAPA:
+        raise serializers.ValidationError(f'{rotulo} deve ter no máximo 5 MB.')
+
+    extensao = arquivo.name.rsplit('.', 1)[-1].lower() if '.' in arquivo.name else ''
+    if extensao not in settings.FORMATOS_CAPA:
+        raise serializers.ValidationError(f'{rotulo} deve ser um arquivo JPG, PNG ou WEBP.')
+
+    try:
+        arquivo.seek(0)
+        with Image.open(arquivo) as imagem:
+            formato = imagem.format
+            imagem.verify()  # detecta arquivos corrompidos
+    except Exception:
+        raise serializers.ValidationError('Envie uma imagem JPG, PNG ou WEBP válida.')
+    finally:
+        arquivo.seek(0)
+
+    if formato not in FORMATOS_IMAGEM_ACEITOS:
+        raise serializers.ValidationError(f'{rotulo} deve ser um arquivo JPG, PNG ou WEBP.')
+    return arquivo
+
+
+def url_da_imagem(campo, request):
+    """Endereço completo de uma imagem salva (ou None), para o front-end
+    em outra porta conseguir carregá-la."""
+    if not campo:
+        return None
+    return request.build_absolute_uri(campo.url) if request else campo.url
+
+
 # ---------------------------------------------------------------------------
 # Autenticação e perfil
 # ---------------------------------------------------------------------------
 
 class UsuarioSerializer(serializers.ModelSerializer):
-    """Dados públicos do usuário e edição do perfil (nome e bio).
+    """Dados do usuário logado e edição do perfil (nome, bio e foto).
 
     O e-mail aparece, mas não pode ser alterado por aqui, igual ao front-end.
+    A foto é enviada como arquivo (multipart). Para tirá-la, envie
+    remover_foto=true. Para o endereço da foto vir completo, passe o
+    request no contexto.
     """
 
     criado_em = serializers.DateTimeField(source='date_joined', read_only=True)
+    remover_foto = serializers.BooleanField(write_only=True, required=False, default=False)
 
     class Meta:
         model = Usuario
-        fields = ['id', 'nome', 'email', 'bio', 'criado_em']
+        fields = ['id', 'nome', 'email', 'bio', 'foto', 'remover_foto', 'criado_em']
         read_only_fields = ['id', 'email']
         extra_kwargs = {
             'nome': {'error_messages': {
                 'required': 'Informe seu nome.',
                 'blank': 'Informe seu nome.',
             }},
+            'foto': {'error_messages': {
+                'invalid_image': 'Envie uma imagem JPG, PNG ou WEBP válida.',
+                'invalid': 'Envie a foto como arquivo de imagem.',
+                'empty': 'O arquivo da foto está vazio.',
+            }},
         }
+
+    def validate_foto(self, foto):
+        return validar_imagem_enviada(foto, 'A foto')
+
+    def update(self, usuario, dados):
+        remover_foto = dados.pop('remover_foto', False)
+        nova_foto = dados.get('foto')
+        # Guarda o arquivo antigo antes de salvar a alteração
+        nome_foto_antiga = usuario.foto.name if usuario.foto else ''
+        armazenamento = usuario.foto.storage
+
+        if remover_foto and not nova_foto:
+            dados['foto'] = None
+
+        usuario = super().update(usuario, dados)
+
+        # Trocou ou removeu a foto: apaga o arquivo antigo de media/fotos/ (RNF07)
+        nome_foto_atual = usuario.foto.name if usuario.foto else ''
+        if nome_foto_antiga and nome_foto_antiga != nome_foto_atual:
+            apagar_arquivo_depois_de_salvar(armazenamento, nome_foto_antiga)
+        return usuario
 
 
 class CadastroSerializer(serializers.Serializer):
@@ -234,35 +305,8 @@ class DiscoSerializer(serializers.ModelSerializer):
         return genero
 
     def validate_capa(self, capa):
-        """Confere tamanho, extensão e conteúdo real da imagem (RNF10).
-
-        A extensão sozinha não basta: alguém pode renomear um GIF ou um
-        arquivo qualquer para .jpg. Por isso abrimos a imagem com o Pillow e
-        verificamos o formato verdadeiro.
-        """
-        if capa is None:
-            return capa
-
-        if capa.size > settings.TAMANHO_MAXIMO_CAPA:
-            raise serializers.ValidationError('A capa deve ter no máximo 5 MB.')
-
-        extensao = capa.name.rsplit('.', 1)[-1].lower() if '.' in capa.name else ''
-        if extensao not in settings.FORMATOS_CAPA:
-            raise serializers.ValidationError('A capa deve ser um arquivo JPG, PNG ou WEBP.')
-
-        try:
-            capa.seek(0)
-            with Image.open(capa) as imagem:
-                formato = imagem.format
-                imagem.verify()  # detecta arquivos corrompidos
-        except Exception:
-            raise serializers.ValidationError('Envie uma imagem JPG, PNG ou WEBP válida.')
-        finally:
-            capa.seek(0)
-
-        if formato not in FORMATOS_IMAGEM_ACEITOS:
-            raise serializers.ValidationError('A capa deve ser um arquivo JPG, PNG ou WEBP.')
-        return capa
+        """Confere tamanho, extensão e conteúdo real da imagem (RNF10)."""
+        return validar_imagem_enviada(capa, 'A capa')
 
     def validar_disco_repetido(self, dados):
         """Impede o mesmo disco duas vezes na conta: mesmo nome e artista.
@@ -392,17 +436,22 @@ class PessoaSerializer(serializers.ModelSerializer):
 
     Espera no contexto:
     - "eu": o usuário logado;
-    - "amizades": dicionário {id da outra pessoa: Amizade} com as relações de "eu".
+    - "amizades": dicionário {id da outra pessoa: Amizade} com as relações de "eu";
+    - "request": para o endereço da foto vir completo.
     A consulta deve trazer total_discos (annotate com Count).
     """
 
     total_discos = serializers.IntegerField(read_only=True)
     situacao = serializers.SerializerMethodField()
     amizade_id = serializers.SerializerMethodField()
+    foto = serializers.SerializerMethodField()
 
     class Meta:
         model = Usuario
-        fields = ['id', 'nome', 'bio', 'total_discos', 'situacao', 'amizade_id']
+        fields = ['id', 'nome', 'bio', 'foto', 'total_discos', 'situacao', 'amizade_id']
+
+    def get_foto(self, pessoa):
+        return url_da_imagem(pessoa.foto, self.context.get('request'))
 
     def _amizade(self, pessoa):
         return self.context.get('amizades', {}).get(pessoa.pk)
@@ -426,7 +475,12 @@ class ConviteSerializer(serializers.ModelSerializer):
 
     def get_pessoa(self, amizade):
         outro = amizade.outro_usuario(self.context['eu'])
-        return {'id': outro.pk, 'nome': outro.nome, 'bio': outro.bio}
+        return {
+            'id': outro.pk,
+            'nome': outro.nome,
+            'bio': outro.bio,
+            'foto': url_da_imagem(outro.foto, self.context.get('request')),
+        }
 
 
 class EnviarConviteSerializer(serializers.Serializer):

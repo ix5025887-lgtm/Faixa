@@ -757,3 +757,83 @@ class AmizadeTeste(BaseTeste):
         Amizade.objects.create(remetente=self.ana, destinatario=self.bia)
         with self.assertRaises(IntegrityError), transaction.atomic():
             Amizade.objects.create(remetente=self.bia, destinatario=self.ana)
+
+
+# ---------------------------------------------------------------------------
+# Foto de perfil (extra)
+# ---------------------------------------------------------------------------
+
+class FotoDePerfilTeste(BaseTeste):
+    def setUp(self):
+        super().setUp()
+        self.usuario = self.entrar_como()
+
+    def enviar_foto(self, arquivo, **outros):
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.patch('/api/auth/perfil/', {'foto': arquivo, **outros}, format='multipart')
+
+    def test_envia_foto_e_devolve_endereco_completo(self):
+        resposta = self.enviar_foto(criar_imagem('eu.jpg', 'JPEG'))
+        self.assertEqual(resposta.status_code, 200, resposta.data)
+        self.assertTrue(resposta.data['foto'].startswith('http://testserver/media/fotos/'))
+        self.usuario.refresh_from_db()
+        self.assertEqual(self.usuario.foto.name, f'fotos/{self.usuario.pk}.jpg')
+        # Aparece também no GET do perfil e no login
+        self.assertEqual(self.client.get('/api/auth/perfil/').data['foto'], resposta.data['foto'])
+        login = self.client.post('/api/auth/login/', {'email': 'ana@exemplo.com', 'senha': 'senha-boa-123'})
+        self.assertEqual(login.data['usuario']['foto'], resposta.data['foto'])
+
+    def test_trocar_e_remover_apaga_arquivo_antigo(self):
+        self.enviar_foto(criar_imagem('a.jpg', 'JPEG'))
+        self.usuario.refresh_from_db()
+        antiga = self.usuario.foto.name
+        self.enviar_foto(criar_imagem('b.png', 'PNG'))
+        self.usuario.refresh_from_db()
+        self.assertNotEqual(self.usuario.foto.name, antiga)
+        self.assertFalse(self.usuario.foto.storage.exists(antiga))
+
+        atual = self.usuario.foto.name
+        with self.captureOnCommitCallbacks(execute=True):
+            resposta = self.client.patch('/api/auth/perfil/', {'remover_foto': True}, format='json')
+        self.assertIsNone(resposta.data['foto'])
+        self.assertFalse(self.usuario.foto.storage.exists(atual))
+
+    def test_editar_nome_nao_mexe_na_foto(self):
+        self.enviar_foto(criar_imagem('a.jpg', 'JPEG'))
+        resposta = self.client.patch('/api/auth/perfil/', {'nome': 'Ana Clara'}, format='json')
+        self.assertIsNotNone(resposta.data['foto'])
+
+    def test_recusa_arquivos_invalidos(self):
+        casos = {
+            'gif': criar_imagem('a.gif', 'GIF'),
+            'gif disfarçado': criar_imagem('falso.jpg', 'GIF'),
+            'texto': SimpleUploadedFile('x.png', b'nao sou imagem', content_type='image/png'),
+            'grande': SimpleUploadedFile('g.jpg', b'0' * (5 * 1024 * 1024 + 1), content_type='image/jpeg'),
+        }
+        for nome, arquivo in casos.items():
+            with self.subTest(caso=nome):
+                resposta = self.enviar_foto(arquivo)
+                self.assertEqual(resposta.status_code, 400)
+                self.assertIn('foto', resposta.data)
+        self.usuario.refresh_from_db()
+        self.assertFalse(self.usuario.foto)
+
+    def test_amigos_veem_a_foto(self):
+        self.enviar_foto(criar_imagem('a.jpg', 'JPEG'))
+        bia = Usuario.objects.create_user('bia@exemplo.com', 'senha-bia-123', nome='Bia')
+        Amizade.objects.create(remetente=self.usuario, destinatario=bia, status=Amizade.ACEITA)
+        self.client.credentials()
+        login = self.client.post('/api/auth/login/', {'email': 'bia@exemplo.com', 'senha': 'senha-bia-123'})
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {login.data['token']}")
+        foto = self.client.get('/api/amigos/').data['amigos'][0]['foto']
+        self.assertTrue(foto.startswith('http://testserver/media/fotos/'))
+        self.assertEqual(self.client.get(f'/api/amigos/{self.usuario.pk}/').data['foto'], foto)
+
+    def test_excluir_conta_apaga_a_foto(self):
+        self.enviar_foto(criar_imagem('a.jpg', 'JPEG'))
+        self.usuario.refresh_from_db()
+        nome, armazenamento = self.usuario.foto.name, self.usuario.foto.storage
+        with self.captureOnCommitCallbacks(execute=True):
+            resposta = self.client.delete('/api/auth/perfil/excluir/', {'senha': 'senha-boa-123'}, format='json')
+        self.assertEqual(resposta.status_code, 204)
+        self.assertFalse(armazenamento.exists(nome))

@@ -83,7 +83,7 @@ def amigo_ou_404(eu, usuario_id):
 
 
 def resposta_pessoa(request, pessoa, codigo=status.HTTP_200_OK):
-    contexto = {'eu': request.user, 'amizades': mapa_de_amizades(request.user)}
+    contexto = {'eu': request.user, 'request': request, 'amizades': mapa_de_amizades(request.user)}
     pessoa = pessoas_com_total(Usuario.objects.filter(pk=pessoa.pk)).get()
     return Response(PessoaSerializer(pessoa, context=contexto).data, status=codigo)
 
@@ -110,7 +110,7 @@ def buscar_usuarios(request):
         .order_by('nome')
     )
     pessoas = pessoas_com_total(pessoas)[:MAX_RESULTADOS_BUSCA]
-    contexto = {'eu': request.user, 'amizades': mapa_de_amizades(request.user)}
+    contexto = {'eu': request.user, 'request': request, 'amizades': mapa_de_amizades(request.user)}
     return Response({'resultados': PessoaSerializer(pessoas, many=True, context=contexto).data})
 
 
@@ -124,7 +124,7 @@ def listar_amigos(request):
     eu = request.user
     mapa = {pk: a for pk, a in mapa_de_amizades(eu).items() if a.status == Amizade.ACEITA}
     amigos = pessoas_com_total(Usuario.objects.filter(pk__in=mapa.keys())).order_by('nome')
-    contexto = {'eu': eu, 'amizades': mapa}
+    contexto = {'eu': eu, 'request': request, 'amizades': mapa}
     return Response({'amigos': PessoaSerializer(amigos, many=True, context=contexto).data})
 
 
@@ -150,7 +150,7 @@ def solicitacoes(request):
     eu = request.user
     if request.method == 'GET':
         pendentes = amizades_de(eu).filter(status=Amizade.PENDENTE).select_related('remetente', 'destinatario')
-        contexto = {'eu': eu}
+        contexto = {'eu': eu, 'request': request}
         return Response({
             'recebidas': ConviteSerializer(pendentes.filter(destinatario=eu), many=True, context=contexto).data,
             'enviadas': ConviteSerializer(pendentes.filter(remetente=eu), many=True, context=contexto).data,
