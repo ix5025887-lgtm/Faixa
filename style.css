@@ -271,6 +271,7 @@ input[type="number"] { -moz-appearance: textfield; }
 
 .menu { display: flex; gap: 4px; }
 .menu a {
+  display: inline-flex; align-items: center; white-space: nowrap; /* o contador de convites fica na mesma linha */
   padding: 8px 12px; border-radius: 999px;
   color: var(--texto-suave); text-decoration: none; font-weight: 500; font-size: .95rem;
   transition: color var(--transicao), background var(--transicao);
@@ -599,6 +600,54 @@ input[type="email"], input[type="password"] {
 input[readonly] { color: var(--texto-suave); background: transparent; cursor: default; }
 input[readonly]:focus { border-color: var(--borda); box-shadow: none; }
 
+/* 10c. Amigos (extra) ------------------------------------------------------ */
+.menu__badge {
+  display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px;
+  margin-left: 4px; border-radius: 999px; background: var(--destaque); color: #fff;
+  font-size: .72rem; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+
+.view-amigos .titulo-pagina { margin-bottom: 6px; }
+.amigos__intro { color: var(--texto-suave); margin-bottom: 28px; }
+.amigos { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 24px; align-items: start; max-width: 1100px; }
+.amigos__bloco {
+  display: flex; flex-direction: column; gap: 12px; padding: 20px;
+  background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--raio);
+}
+.amigos__bloco--busca { grid-row: span 2; }
+.amigos__bloco h2 { font-family: var(--fonte-titulo); font-size: 1.15rem; font-weight: 700; margin: 0; }
+.amigos__subtitulo { margin-top: 12px !important; }
+.amigos__total { color: var(--texto-fraco); font-weight: 400; font-size: .95rem; }
+.amigos__busca { display: flex; gap: 10px; }
+.amigos__busca input { flex: 1; min-width: 0; }
+.amigos__status { color: var(--texto-suave); font-size: .9rem; }
+.amigos__status:empty { display: none; }
+.amigos__vazio { color: var(--texto-fraco); font-size: .9rem; }
+
+.pessoas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.pessoas:empty { display: none; }
+.pessoa { display: flex; align-items: center; gap: 12px; padding: 10px 8px; border-radius: var(--raio); }
+.pessoa:hover { background: var(--superficie-2); }
+.pessoa .avatar { width: 42px; height: 42px; font-size: .95rem; }
+.pessoa__texto { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.pessoa__nome { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--texto); text-decoration: none; }
+a.pessoa__nome:hover { color: var(--destaque); }
+.pessoa__meta { color: var(--texto-suave); font-size: .84rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pessoa__acoes { display: flex; gap: 8px; flex-shrink: 0; align-items: center; }
+.pessoa__acoes .botao { min-height: 36px; padding: 0 12px; font-size: .86rem; }
+.pessoa__etiqueta { color: var(--texto-fraco); font-size: .82rem; }
+
+.amigo__cabecalho { display: flex; align-items: center; gap: 24px; margin-bottom: 24px; }
+.amigo__cabecalho .avatar--grande { width: 96px; height: 96px; font-size: 2rem; }
+.amigo__identidade { min-width: 0; }
+.amigo__bio { color: var(--texto-suave); margin-top: 6px; max-width: 60ch; }
+.amigo__bio:empty { display: none; }
+.amigo__barra { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
+.amigo__busca { width: min(320px, 100%); }
+
+.detalhes__dono { color: var(--texto-suave); font-size: .9rem; }
+.detalhes__dono a { color: var(--destaque); font-weight: 700; }
+
 /* 10. Modal e avisos ------------------------------------------------------ */
 .modal {
   width: min(440px, calc(100% - 32px));
@@ -653,6 +702,8 @@ input[readonly]:focus { border-color: var(--borda); box-shadow: none; }
   .filtros__campos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
   .form { grid-template-columns: 220px 1fr; gap: 32px; }
   .detalhes { grid-template-columns: minmax(200px, 320px) 1fr; gap: 36px; }
+  .amigos { grid-template-columns: minmax(0, 1fr); }
+  .amigos__bloco--busca { grid-row: auto; }
 }
 
 @media (max-width: 720px) {
@@ -723,6 +774,11 @@ input[readonly]:focus { border-color: var(--borda); box-shadow: none; }
   .form__acoes .botao { flex: 1; }
 
   .detalhes { grid-template-columns: 1fr; gap: 24px; }
+  .amigos__bloco { padding: 14px; }
+  .pessoa { flex-wrap: wrap; }
+  .pessoa__acoes { width: 100%; padding-left: 54px; }
+  .amigo__cabecalho { flex-direction: column; text-align: center; gap: 14px; }
+  .amigo__busca { width: 100%; }
   .detalhes__capa-wrap { width: min(280px, 72vw); margin: 0 auto; }
   .detalhes__vinil { left: 14%; }
   .detalhes__ficha { gap: 28px; }

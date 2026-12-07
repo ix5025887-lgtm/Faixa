@@ -152,6 +152,7 @@
       <nav class="menu" id="menu-principal" aria-label="Navegação principal">
         <a href="#/" data-rota="">Início</a>
         <a href="#/adicionar" data-rota="adicionar">Adicionar</a>
+        <a href="#/amigos" data-rota="amigos">Amigos <span class="menu__badge" id="menu-convites" hidden></span></a>
         <a href="#/sobre" data-rota="sobre">Sobre</a>
         <a class="menu__perfil" href="#/perfil" data-rota="perfil">Meu perfil</a>
         <button class="menu__sair" id="menu-sair" type="button">Sair</button>
@@ -357,9 +358,9 @@
 
     <!-- ===================== DETALHES ===================== -->
     <section class="view view-detalhes" data-view="detalhes" aria-labelledby="det-nome" hidden>
-      <a class="voltar" href="#/">
+      <a class="voltar" href="#/" id="det-voltar">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
-        Voltar ao catálogo
+        <span id="det-voltar-texto">Voltar ao catálogo</span>
       </a>
 
       <article class="detalhes">
@@ -382,8 +383,10 @@
           <div class="detalhes__review" id="det-review"></div>
 
           <p class="detalhes__datas" id="det-datas"></p>
+          <!-- Aparece só ao ver um disco da coleção de um amigo -->
+          <p class="detalhes__dono" id="det-dono" hidden></p>
 
-          <div class="detalhes__acoes">
+          <div class="detalhes__acoes" id="det-acoes">
             <a class="botao botao--secundario" id="det-editar" href="#">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></svg>
               Editar
@@ -395,6 +398,73 @@
           </div>
         </div>
       </article>
+    </section>
+
+    <!-- ===================== AMIGOS (extra) ===================== -->
+    <section class="view view-amigos" data-view="amigos" aria-labelledby="titulo-amigos" hidden>
+      <h1 class="titulo-pagina" id="titulo-amigos" tabindex="-1">Amigos</h1>
+      <p class="amigos__intro">Encontre pessoas pelo nome ou e-mail e veja a coleção de discos dos seus amigos.</p>
+
+      <div class="amigos">
+        <!-- Busca de pessoas -->
+        <section class="amigos__bloco amigos__bloco--busca" aria-labelledby="pessoas-titulo">
+          <h2 id="pessoas-titulo">Encontrar pessoas</h2>
+          <form class="amigos__busca" id="form-busca-pessoas" role="search" novalidate>
+            <label class="sr-only" for="busca-pessoas">Nome ou e-mail da pessoa</label>
+            <input id="busca-pessoas" type="search" placeholder="Nome ou e-mail completo" maxlength="100" autocomplete="off" aria-describedby="ajuda-busca-pessoas">
+            <button class="botao botao--secundario" id="botao-busca-pessoas" type="submit">Buscar</button>
+          </form>
+          <p class="ajuda" id="ajuda-busca-pessoas">Para achar pelo e-mail, digite o endereço completo.</p>
+          <p class="amigos__status" id="pessoas-status" role="status" aria-live="polite"></p>
+          <ul class="pessoas" id="lista-pessoas" aria-label="Resultados da busca"></ul>
+        </section>
+
+        <!-- Convites -->
+        <section class="amigos__bloco" aria-labelledby="recebidos-titulo">
+          <h2 id="recebidos-titulo">Convites recebidos</h2>
+          <ul class="pessoas" id="lista-recebidos" aria-label="Convites recebidos"></ul>
+          <p class="amigos__vazio" id="recebidos-vazio">Nenhum convite recebido.</p>
+
+          <h2 class="amigos__subtitulo" id="enviados-titulo">Convites enviados</h2>
+          <ul class="pessoas" id="lista-enviados" aria-labelledby="enviados-titulo"></ul>
+          <p class="amigos__vazio" id="enviados-vazio">Nenhum convite aguardando resposta.</p>
+        </section>
+
+        <!-- Amigos confirmados -->
+        <section class="amigos__bloco" aria-labelledby="meus-amigos-titulo">
+          <h2 id="meus-amigos-titulo">Meus amigos <span class="amigos__total" id="amigos-total"></span></h2>
+          <ul class="pessoas" id="lista-amigos" aria-label="Meus amigos"></ul>
+          <p class="amigos__vazio" id="amigos-vazio">Você ainda não tem amigos no FAIXA. Use a busca para encontrar pessoas.</p>
+        </section>
+      </div>
+    </section>
+
+    <!-- ===================== COLEÇÃO DE UM AMIGO (extra) ===================== -->
+    <section class="view view-amigo" data-view="amigo" aria-labelledby="amigo-nome" hidden>
+      <a class="voltar" href="#/amigos">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+        Voltar para amigos
+      </a>
+
+      <header class="amigo__cabecalho">
+        <div class="avatar avatar--grande" id="amigo-avatar" aria-hidden="true"></div>
+        <div class="amigo__identidade">
+          <p class="perfil__rotulo">Coleção de</p>
+          <h1 class="perfil__nome" id="amigo-nome" tabindex="-1"></h1>
+          <p class="amigo__bio" id="amigo-bio"></p>
+        </div>
+      </header>
+
+      <div class="amigo__barra">
+        <p class="catalogo__contagem" id="amigo-contagem" aria-live="polite"></p>
+        <div class="amigo__busca">
+          <label class="sr-only" for="amigo-busca">Buscar nesta coleção</label>
+          <input id="amigo-busca" type="search" placeholder="Buscar nesta coleção" maxlength="100" autocomplete="off">
+        </div>
+      </div>
+
+      <ul class="grade" id="amigo-discos" aria-label="Discos do amigo"></ul>
+      <p class="amigos__vazio" id="amigo-vazio" hidden></p>
     </section>
 
     <!-- ===================== SOBRE ===================== -->

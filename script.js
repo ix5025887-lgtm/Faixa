@@ -13,6 +13,7 @@
      9. Exclusão (modal de confirmação)
     10. Sobre
     10b. Perfil
+    10c. Amigos (busca de pessoas, convites e coleção do amigo)
     11. Avisos (toasts)
     12. Acesso: login, criar conta e sair
     13. Inicialização
@@ -170,6 +171,30 @@ function montarFormDataDoDisco(dados) {
   return formData;
 }
 
+/** Converte os filtros da tela nos parâmetros que a API entende. */
+function paramsDosFiltros(filtros = {}) {
+  return {
+    busca: (filtros.busca || '').trim(),
+    genero: filtros.genero,
+    nota_min: filtros.notaMin || '',
+    ordem: filtros.ordem,
+  };
+}
+
+/** Busca uma listagem paginada inteira, seguindo as páginas de 24 em 24. */
+async function listarTodasAsPaginas(caminho, params = {}) {
+  const itens = [];
+  let pagina = 1;
+  let temMais = true;
+  while (temMais) {
+    const resposta = await requisitar(caminho, { params: { ...params, page: pagina } });
+    itens.push(...resposta.results);
+    temMais = Boolean(resposta.next);
+    pagina += 1;
+  }
+  return itens;
+}
+
 const Repositorio = {
   /**
    * Lista discos do usuário logado. Sem filtros, traz o catálogo inteiro
@@ -178,24 +203,7 @@ const Repositorio = {
    * @param {object} filtros { busca, genero, notaMin, ordem }
    */
   async listar(filtros = {}) {
-    const discos = [];
-    let pagina = 1;
-    let temMais = true;
-    while (temMais) {
-      const resposta = await requisitar('/discos/', {
-        params: {
-          busca: (filtros.busca || '').trim(),
-          genero: filtros.genero,
-          nota_min: filtros.notaMin || '',
-          ordem: filtros.ordem,
-          page: pagina,
-        },
-      });
-      discos.push(...resposta.results);
-      temMais = Boolean(resposta.next);
-      pagina += 1;
-    }
-    return discos;
+    return listarTodasAsPaginas('/discos/', paramsDosFiltros(filtros));
   },
 
   /** Devolve o disco ou null se ele não existir (ou for de outro usuário). */
@@ -229,6 +237,68 @@ const Repositorio = {
   async buscarNoDeezer(termo) {
     const resposta = await requisitar('/deezer/buscar/', { params: { q: termo.trim() } });
     return resposta.resultados;
+  },
+};
+
+
+/* 2c. Amigos (extra, fora dos RFs oficiais) ------------------------------------
+   Busca de pessoas, convites e coleção dos amigos. Cada pessoa vem com
+   "situacao": nenhuma, enviado (eu convidei), recebido (me convidaram) ou
+   amigos. O e-mail de outras pessoas nunca vem da API. */
+const Amigos = {
+  async buscarPessoas(termo) {
+    const resposta = await requisitar('/usuarios/buscar/', { params: { q: termo.trim() } });
+    return resposta.resultados;
+  },
+
+  async listar() {
+    return (await requisitar('/amigos/')).amigos;
+  },
+
+  /** { recebidas: [...], enviadas: [...] } — só convites pendentes. */
+  async convites() {
+    return requisitar('/amigos/solicitacoes/');
+  },
+
+  /** Envia convite. Se a pessoa já tinha me convidado, vira amizade na hora. */
+  async convidar(usuarioId) {
+    return requisitar('/amigos/solicitacoes/', { method: 'POST', corpo: { usuario_id: usuarioId } });
+  },
+
+  async aceitar(conviteId) {
+    return requisitar(`/amigos/solicitacoes/${conviteId}/aceitar/`, { method: 'POST' });
+  },
+
+  /** Recusa um convite recebido ou cancela um convite enviado. */
+  async apagarConvite(conviteId) {
+    await requisitar(`/amigos/solicitacoes/${conviteId}/`, { method: 'DELETE' });
+  },
+
+  async desfazer(usuarioId) {
+    await requisitar(`/amigos/${encodeURIComponent(usuarioId)}/`, { method: 'DELETE' });
+  },
+
+  /** Perfil de um amigo, ou null se não for amigo (ou não existir). */
+  async perfil(usuarioId) {
+    try {
+      return await requisitar(`/amigos/${encodeURIComponent(usuarioId)}/`);
+    } catch (erro) {
+      if (erro.status === 404) return null;
+      throw erro;
+    }
+  },
+
+  async discos(usuarioId, filtros = {}) {
+    return listarTodasAsPaginas(`/amigos/${encodeURIComponent(usuarioId)}/discos/`, paramsDosFiltros(filtros));
+  },
+
+  async disco(usuarioId, discoId) {
+    try {
+      return await requisitar(`/amigos/${encodeURIComponent(usuarioId)}/discos/${encodeURIComponent(discoId)}/`);
+    } catch (erro) {
+      if (erro.status === 404) return null;
+      throw erro;
+    }
   },
 };
 
@@ -505,6 +575,32 @@ const el = {
   detDatas: $('det-datas'),
   detEditar: $('det-editar'),
   detExcluir: $('det-excluir'),
+  detAcoes: $('det-acoes'),
+  detDono: $('det-dono'),
+  detVoltar: $('det-voltar'),
+  detVoltarTexto: $('det-voltar-texto'),
+
+  // amigos (extra)
+  menuConvites: $('menu-convites'),
+  formBuscaPessoas: $('form-busca-pessoas'),
+  buscaPessoas: $('busca-pessoas'),
+  botaoBuscaPessoas: $('botao-busca-pessoas'),
+  pessoasStatus: $('pessoas-status'),
+  listaPessoas: $('lista-pessoas'),
+  listaRecebidos: $('lista-recebidos'),
+  recebidosVazio: $('recebidos-vazio'),
+  listaEnviados: $('lista-enviados'),
+  enviadosVazio: $('enviados-vazio'),
+  listaAmigos: $('lista-amigos'),
+  amigosVazio: $('amigos-vazio'),
+  amigosTotal: $('amigos-total'),
+  amigoAvatar: $('amigo-avatar'),
+  amigoNome: $('amigo-nome'),
+  amigoBio: $('amigo-bio'),
+  amigoContagem: $('amigo-contagem'),
+  amigoBusca: $('amigo-busca'),
+  amigoDiscos: $('amigo-discos'),
+  amigoVazio: $('amigo-vazio'),
 
   // modal, avisos
   modal: $('modal-excluir'),
@@ -563,7 +659,13 @@ const el = {
 /* 5. Navegação ------------------------------------------------------------ */
 function lerRota() {
   const partes = location.hash.replace(/^#\/?/, '').split('/');
-  return { rota: partes[0] || '', id: partes[1] ? decodeURIComponent(partes[1]) : null };
+  return {
+    rota: partes[0] || '',
+    id: partes[1] ? decodeURIComponent(partes[1]) : null,
+    // Ex.: em #/amigo/ID/disco/DISCO_ID, sub = 'disco' e subId = DISCO_ID
+    sub: partes[2] || null,
+    subId: partes[3] ? decodeURIComponent(partes[3]) : null,
+  };
 }
 
 function irPara(hash) {
@@ -573,7 +675,7 @@ function irPara(hash) {
 
 async function tratarRota() {
   if (!Autenticacao.usuarioAtual()) return mostrarAcesso('login');
-  const { rota, id } = lerRota();
+  const { rota, id, sub, subId } = lerRota();
   fecharMenu();
 
   switch (rota) {
@@ -605,6 +707,15 @@ async function tratarRota() {
     case 'sobre':
       mostrarView('sobre', 'sobre');
       renderizarSobre();
+      break;
+    case 'amigos':
+      mostrarView('amigos', 'amigos');
+      renderizarAmigos();
+      break;
+    case 'amigo':
+      // #/amigo/ID → coleção; #/amigo/ID/disco/DISCO_ID → detalhes (só leitura)
+      if (sub === 'disco' && subId) await abrirDiscoDoAmigo(id, subId);
+      else await abrirColecaoDoAmigo(id);
       break;
     case 'perfil':
       if (id === 'editar') {
@@ -715,10 +826,11 @@ function atualizarOpcoesDeGenero() {
   el.filtroGenero.value = estado.filtros.genero;
 }
 
-function criarCard(disco) {
+/** Monta o card de um disco. "endereco" muda o link (ex.: disco de um amigo). */
+function criarCard(disco, endereco = `#/disco/${encodeURIComponent(disco.id)}`) {
   const card = el.tplCard.content.firstElementChild.cloneNode(true);
   const link = card.querySelector('.card__link');
-  link.href = `#/disco/${encodeURIComponent(disco.id)}`;
+  link.href = endereco;
   link.setAttribute('aria-label', `${disco.nome}${disco.artista ? `, de ${disco.artista}` : ''} — nota ${disco.nota} de 5. Ver detalhes`);
 
   preencherCapa(card.querySelector('.card__capa'), disco);
@@ -1212,8 +1324,25 @@ function configurarArrastarCapa() {
 
 
 /* 8. Detalhes --------------------------------------------------------------- */
-function renderizarDetalhes(disco) {
+/**
+ * Mostra os detalhes de um disco. Com "dono" (um amigo), a tela fica só de
+ * leitura: some editar/excluir e o "voltar" leva à coleção do amigo.
+ */
+function renderizarDetalhes(disco, dono = null) {
   document.title = `${disco.nome} — FAIXA`;
+  el.detAcoes.hidden = Boolean(dono);
+  el.detDono.hidden = !dono;
+  if (dono) {
+    const colecao = `#/amigo/${encodeURIComponent(dono.id)}`;
+    el.detVoltar.href = colecao;
+    el.detVoltarTexto.textContent = `Voltar à coleção de ${primeiroNome(dono.nome)}`;
+    const link = criarElemento('a', '', dono.nome);
+    link.href = colecao;
+    el.detDono.replaceChildren('Disco da coleção de ', link, '.');
+  } else {
+    el.detVoltar.href = '#/';
+    el.detVoltarTexto.textContent = 'Voltar ao catálogo';
+  }
   preencherCapa(el.detCapa, disco);
   el.detCapa.querySelector('img')?.removeAttribute('loading');
   el.detGenero.textContent = disco.genero;
@@ -1429,6 +1558,244 @@ async function salvarPerfil(evento) {
     estadoPerfil.enviando = false;
     el.perfilSalvar.disabled = false;
   }
+}
+
+
+/* 10c. Amigos (extra, fora dos RFs oficiais) ------------------------------- */
+const estadoAmigos = {
+  termo: '',             // última busca de pessoas feita
+  colecaoDe: null,       // id do amigo cuja coleção está aberta
+  pedidoColecao: 0,      // descarta respostas antigas da busca na coleção
+  temporizadorColecao: null,
+};
+
+/** Atualiza o número de convites recebidos ao lado de "Amigos" no menu. */
+async function atualizarBadgeConvites(convites = null) {
+  try {
+    const dados = convites || await Amigos.convites();
+    const total = dados.recebidas.length;
+    el.menuConvites.textContent = total;
+    el.menuConvites.hidden = total === 0;
+    el.menuConvites.setAttribute('aria-label', pluralizar(total, 'convite novo', 'convites novos'));
+  } catch {
+    el.menuConvites.hidden = true; // o contador é só um aviso; sem ele a tela continua funcionando
+  }
+}
+
+async function renderizarAmigos() {
+  document.title = 'Amigos — FAIXA';
+  el.buscaPessoas.value = estadoAmigos.termo;
+  await carregarListasDeAmigos();
+  if (estadoAmigos.termo) await buscarPessoas();
+}
+
+/** Busca convites e amigos no servidor e desenha as três listas. */
+async function carregarListasDeAmigos() {
+  try {
+    const [convites, amigos] = await Promise.all([Amigos.convites(), Amigos.listar()]);
+    desenharListaDePessoas(el.listaRecebidos, el.recebidosVazio, convites.recebidas.map((c) =>
+      criarItemPessoa(c.pessoa, `Quer ser seu amigo · ${formatarData(c.criado_em)}`, [
+        botaoAmizade('Aceitar', 'primario', () => Amigos.aceitar(c.id), `Agora você e ${c.pessoa.nome} são amigos.`),
+        botaoAmizade('Recusar', 'secundario', () => Amigos.apagarConvite(c.id), 'Convite recusado.'),
+      ])));
+    desenharListaDePessoas(el.listaEnviados, el.enviadosVazio, convites.enviadas.map((c) =>
+      criarItemPessoa(c.pessoa, `Aguardando resposta · enviado em ${formatarData(c.criado_em)}`, [
+        botaoAmizade('Cancelar', 'secundario', () => Amigos.apagarConvite(c.id), 'Convite cancelado.'),
+      ])));
+    desenharListaDePessoas(el.listaAmigos, el.amigosVazio, amigos.map((amigo) =>
+      criarItemPessoa(amigo, pluralizar(amigo.total_discos, 'disco', 'discos'), [
+        linkColecao(amigo),
+        botaoAmizade('Desfazer', 'texto', () => Amigos.desfazer(amigo.id), `Você e ${amigo.nome} não são mais amigos.`,
+          `Desfazer a amizade com ${amigo.nome}? Vocês deixam de ver a coleção um do outro.`),
+      ], true)));
+    el.amigosTotal.textContent = amigos.length ? `(${amigos.length})` : '';
+    atualizarBadgeConvites(convites);
+  } catch (erro) {
+    tratarErroGeral(erro, 'Não foi possível carregar seus amigos.');
+  }
+}
+
+function desenharListaDePessoas(lista, vazio, itens) {
+  lista.replaceChildren(...itens);
+  vazio.hidden = itens.length > 0;
+}
+
+/**
+ * Monta uma linha de pessoa: avatar com iniciais, nome, uma linha de
+ * informação e os botões. Com "comLink", o nome leva à coleção do amigo.
+ */
+function criarItemPessoa(pessoa, meta, acoes, comLink = false) {
+  const item = criarElemento('li', 'pessoa');
+  const avatar = criarElemento('span', 'avatar');
+  avatar.setAttribute('aria-hidden', 'true');
+  preencherAvatar(avatar, pessoa.nome, null);
+
+  const texto = criarElemento('div', 'pessoa__texto');
+  const nome = criarElemento(comLink ? 'a' : 'span', 'pessoa__nome', pessoa.nome);
+  if (comLink) nome.href = `#/amigo/${encodeURIComponent(pessoa.id)}`;
+  texto.append(nome, criarElemento('span', 'pessoa__meta', meta));
+
+  const caixaAcoes = criarElemento('div', 'pessoa__acoes');
+  caixaAcoes.append(...acoes);
+  item.append(avatar, texto, caixaAcoes);
+  return item;
+}
+
+function linkColecao(pessoa) {
+  const link = criarElemento('a', 'botao botao--secundario', 'Ver coleção');
+  link.href = `#/amigo/${encodeURIComponent(pessoa.id)}`;
+  link.setAttribute('aria-label', `Ver a coleção de ${pessoa.nome}`);
+  return link;
+}
+
+/**
+ * Botão que faz uma ação de amizade na API, mostra o aviso e redesenha as
+ * listas. Com "pergunta", pede confirmação antes (ações que desfazem algo).
+ */
+function botaoAmizade(texto, estilo, acao, mensagem, pergunta = null) {
+  const botao = criarElemento('button', `botao botao--${estilo}`, texto);
+  botao.type = 'button';
+  botao.addEventListener('click', async () => {
+    if (pergunta && !window.confirm(pergunta)) return;
+    botao.disabled = true;
+    try {
+      await acao();
+      avisar(mensagem);
+      await carregarListasDeAmigos();
+      if (estadoAmigos.termo) await buscarPessoas();
+    } catch (erro) {
+      const mensagemCampo = erro.campos && Object.values(erro.campos)[0];
+      if (mensagemCampo) avisar(mensagemCampo, 'erro');
+      else tratarErroGeral(erro, 'Não foi possível concluir a ação.');
+      botao.disabled = false;
+    }
+  });
+  return botao;
+}
+
+/** Botões de cada resultado da busca, conforme a situação com a pessoa. */
+function acoesDoResultado(pessoa) {
+  switch (pessoa.situacao) {
+    case 'amigos':
+      return [linkColecao(pessoa)];
+    case 'enviado':
+      return [
+        criarElemento('span', 'pessoa__etiqueta', 'Convite enviado'),
+        botaoAmizade('Cancelar', 'texto', () => Amigos.apagarConvite(pessoa.amizade_id), 'Convite cancelado.'),
+      ];
+    case 'recebido':
+      return [
+        botaoAmizade('Aceitar', 'primario', () => Amigos.aceitar(pessoa.amizade_id), `Agora você e ${pessoa.nome} são amigos.`),
+        botaoAmizade('Recusar', 'secundario', () => Amigos.apagarConvite(pessoa.amizade_id), 'Convite recusado.'),
+      ];
+    default:
+      return [botaoAmizade('Adicionar', 'primario', () => Amigos.convidar(pessoa.id), `Convite enviado para ${pessoa.nome}.`)];
+  }
+}
+
+async function aoBuscarPessoas(evento) {
+  evento.preventDefault();
+  const termo = el.buscaPessoas.value.trim();
+  if (termo.length < 2) {
+    el.pessoasStatus.textContent = 'Digite pelo menos 2 letras do nome ou o e-mail completo.';
+    el.listaPessoas.replaceChildren();
+    el.buscaPessoas.focus();
+    return;
+  }
+  estadoAmigos.termo = termo;
+  await buscarPessoas();
+}
+
+async function buscarPessoas() {
+  el.botaoBuscaPessoas.disabled = true;
+  el.pessoasStatus.textContent = 'Buscando…';
+  try {
+    const pessoas = await Amigos.buscarPessoas(estadoAmigos.termo);
+    el.pessoasStatus.textContent = pessoas.length
+      ? pluralizar(pessoas.length, 'pessoa encontrada', 'pessoas encontradas')
+      : 'Ninguém encontrado. Confira o nome ou digite o e-mail completo.';
+    el.listaPessoas.replaceChildren(...pessoas.map((p) =>
+      criarItemPessoa(p, p.bio || pluralizar(p.total_discos, 'disco', 'discos'), acoesDoResultado(p), p.situacao === 'amigos')));
+  } catch (erro) {
+    el.pessoasStatus.textContent = erro.campos?.q || erro.message;
+    el.listaPessoas.replaceChildren();
+  } finally {
+    el.botaoBuscaPessoas.disabled = false;
+  }
+}
+
+/* --- Coleção de um amigo (somente leitura) --- */
+async function abrirColecaoDoAmigo(id) {
+  const hashDoPedido = location.hash;
+  let amigo;
+  try {
+    amigo = await Amigos.perfil(id);
+  } catch (erro) {
+    if (location.hash === hashDoPedido) tratarErroGeral(erro, 'Não foi possível abrir a coleção.');
+    return;
+  }
+  if (location.hash !== hashDoPedido) return; // o usuário já foi para outra tela
+  if (!amigo) return amigoNaoEncontrado();
+
+  mostrarView('amigo', 'amigos', 'amigo-nome');
+  document.title = `Coleção de ${amigo.nome} — FAIXA`;
+  preencherAvatar(el.amigoAvatar, amigo.nome, null);
+  el.amigoNome.textContent = amigo.nome;
+  el.amigoBio.textContent = amigo.bio || '';
+  if (estadoAmigos.colecaoDe !== amigo.id) el.amigoBusca.value = ''; // outra pessoa: limpa a busca
+  estadoAmigos.colecaoDe = amigo.id;
+  await carregarColecaoDoAmigo();
+}
+
+async function carregarColecaoDoAmigo() {
+  const id = estadoAmigos.colecaoDe;
+  const busca = el.amigoBusca.value.trim();
+  const pedido = ++estadoAmigos.pedidoColecao;
+  el.amigoContagem.textContent = 'Carregando…';
+  try {
+    const discos = await Amigos.discos(id, { busca });
+    if (pedido !== estadoAmigos.pedidoColecao) return; // chegou uma resposta mais nova
+    el.amigoDiscos.replaceChildren(...discos.map((disco, i) => {
+      const card = criarCard(disco, `#/amigo/${encodeURIComponent(id)}/disco/${encodeURIComponent(disco.id)}`);
+      card.style.animationDelay = `${Math.min(i, 12) * 30}ms`;
+      return card;
+    }));
+    el.amigoDiscos.hidden = discos.length === 0;
+    el.amigoVazio.hidden = discos.length > 0;
+    el.amigoVazio.textContent = busca ? 'Nenhum disco encontrado nesta coleção.' : 'Este amigo ainda não cadastrou discos.';
+    el.amigoContagem.textContent = busca
+      ? pluralizar(discos.length, 'resultado', 'resultados')
+      : pluralizar(discos.length, 'disco na coleção', 'discos na coleção');
+  } catch (erro) {
+    if (pedido !== estadoAmigos.pedidoColecao) return;
+    if (erro.status === 404) return amigoNaoEncontrado();
+    tratarErroGeral(erro, 'Não foi possível carregar a coleção.');
+  }
+}
+
+async function abrirDiscoDoAmigo(amigoId, discoId) {
+  const hashDoPedido = location.hash;
+  let amigo;
+  let disco;
+  try {
+    [amigo, disco] = await Promise.all([Amigos.perfil(amigoId), Amigos.disco(amigoId, discoId)]);
+  } catch (erro) {
+    if (location.hash === hashDoPedido) tratarErroGeral(erro, 'Não foi possível abrir o disco.');
+    return;
+  }
+  if (location.hash !== hashDoPedido) return;
+  if (!amigo) return amigoNaoEncontrado();
+  if (!disco) {
+    avisar('Esse disco não foi encontrado. Ele pode ter sido excluído.', 'erro');
+    return irPara(`#/amigo/${encodeURIComponent(amigoId)}`);
+  }
+  mostrarView('detalhes', 'amigos');
+  renderizarDetalhes(disco, amigo);
+}
+
+function amigoNaoEncontrado() {
+  avisar('Essa pessoa não está na sua lista de amigos.', 'erro');
+  irPara('#/amigos');
 }
 
 
@@ -1672,6 +2039,7 @@ async function concluirAcesso(mensagem) {
     tratarErroGeral(erro, 'Não foi possível carregar seus discos.');
   }
   document.title = 'FAIXA — Catálogo de discos';
+  atualizarBadgeConvites();
   tratarRota();
   avisar(mensagem);
 }
@@ -1679,6 +2047,12 @@ async function concluirAcesso(mensagem) {
 /** Volta para a tela de login, limpando os dados da conta anterior da tela. */
 function voltarAoLogin() {
   estado.discos = [];
+  estadoAmigos.termo = '';
+  estadoAmigos.colecaoDe = null;
+  el.buscaPessoas.value = '';
+  el.listaPessoas.replaceChildren();
+  el.pessoasStatus.textContent = '';
+  el.menuConvites.hidden = true;
   if (el.modal.open) el.modal.close('cancelar');
   fecharMenu();
   history.replaceState(null, '', location.pathname + location.search + '#/');
@@ -1825,6 +2199,14 @@ function registrarEventos() {
   });
   el.menuSair.addEventListener('click', sair);
 
+  // Amigos (extra)
+  el.formBuscaPessoas.addEventListener('submit', aoBuscarPessoas);
+  el.amigoBusca.addEventListener('input', () => {
+    // Espera parar de digitar antes de buscar na coleção do amigo (RNF03)
+    clearTimeout(estadoAmigos.temporizadorColecao);
+    estadoAmigos.temporizadorColecao = setTimeout(carregarColecaoDoAmigo, ESPERA_BUSCA);
+  });
+
   // Se a pessoa sair da conta em outra aba, esta aba também volta ao login
   window.addEventListener('storage', (e) => {
     if (e.key === CHAVE_TOKEN && !e.newValue && Autenticacao.usuarioAtual()) sessaoExpirou();
@@ -1839,6 +2221,7 @@ async function iniciar() {
     if (await Autenticacao.restaurarSessao()) {
       atualizarUsuarioNoTopo();
       await recarregarDiscos();
+      atualizarBadgeConvites();
     }
   } catch (erro) {
     // Servidor fora do ar: mostra o aviso e deixa a tela de login disponível

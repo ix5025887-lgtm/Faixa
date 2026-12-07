@@ -50,6 +50,7 @@ uma pessoa ouve e o que ela achou de cada um.
 - Contas de usuário: cadastro, login, perfil com nome e bio, e saída
 - **Esqueci a senha:** envio de um código de 6 números por e-mail para criar uma nova senha
 - **Preencher pelo Deezer:** na tela de adicionar disco, busca o álbum no Deezer e preenche nome, artista, ano e capa automaticamente
+- **Amigos:** busca de pessoas pelo nome ou e-mail, convites de amizade (aceitar, recusar, cancelar, desfazer) e visualização da coleção de discos dos amigos
 
 ---
 
@@ -86,9 +87,10 @@ Faixa correto/
     │   ├── settings.py     # banco, CORS, mídia, e-mail e API
     │   └── urls.py
     └── catalogo/           # app principal
-        ├── models.py       # Usuario, Disco e CodigoRecuperacao
+        ├── models.py       # Usuario, Disco, CodigoRecuperacao e Amizade
         ├── serializers.py  # validações dos dados recebidos pela API
         ├── views.py        # rotas da API
+        ├── views_amigos.py # rotas de amizades
         ├── urls.py
         ├── deezer.py       # integração com o Deezer
         ├── recuperacao.py  # lógica do "esqueci a senha"
@@ -225,6 +227,7 @@ Para parar, aperte `Ctrl+C` em cada terminal. Se mudar o `.env`, reinicie o back
 5. Clique em um disco para ver os **detalhes**, **editar** ou **excluir**.
 6. Em **Perfil**, veja os números da sua coleção e edite seu nome e bio.
 7. Esqueceu a senha? Na tela de login, clique em **Esqueci minha senha** e siga o código enviado ao e-mail.
+8. Em **Amigos**, busque pessoas pelo nome (ou pelo e-mail completo) e envie convites. Os convites recebidos aparecem na mesma tela, com um número ao lado de "Amigos" no menu. Depois de aceitos, clique em **Ver coleção** para ver os discos do amigo.
 
 > O ano trazido pelo Deezer às vezes é o de um relançamento digital (por
 > exemplo, 2003 em vez de 1972). Confira antes de salvar.
@@ -287,6 +290,26 @@ endereço dela em `capa_url`; o servidor baixa e salva a imagem.
 |---|---|---|
 | GET | `deezer/buscar/?q=<nome do álbum>` | até 5 álbuns com `nome`, `artista`, `ano` e `capa_url` |
 
+### Amigos 🔒
+
+Cada pessoa devolvida traz `situacao`: `nenhuma`, `enviado` (você convidou),
+`recebido` (convidaram você) ou `amigos`. O e-mail de outras pessoas nunca é
+devolvido.
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `usuarios/buscar/?q=<nome ou e-mail>` | até 20 pessoas; por e-mail, só o endereço completo |
+| GET | `amigos/` | amigos confirmados |
+| GET | `amigos/solicitacoes/` | convites pendentes: `recebidas` e `enviadas` |
+| POST | `amigos/solicitacoes/` | envia convite (`usuario_id`); se a pessoa já tinha convidado você, vira amizade na hora |
+| POST | `amigos/solicitacoes/<id>/aceitar/` | aceita um convite recebido |
+| DELETE | `amigos/solicitacoes/<id>/` | recusa (recebido) ou cancela (enviado) um convite |
+| GET / DELETE | `amigos/<usuario_id>/` | perfil do amigo / desfaz a amizade |
+| GET | `amigos/<usuario_id>/discos/` | coleção do amigo, com os mesmos parâmetros da listagem de discos |
+| GET | `amigos/<usuario_id>/discos/<disco_id>/` | detalhes de um disco do amigo |
+
+Quem não é amigo confirmado recebe 404 nas rotas de perfil e coleção.
+
 ### Respostas de erro
 
 | Código | Quando acontece |
@@ -332,6 +355,8 @@ consegue gravar dados fora das regras.
 - **Capas conferidas de verdade**: a extensão sozinha não basta; o Pillow abre a imagem e confere o formato real.
 - **Limite de tentativas**: 20 por minuto em cadastro, login, recuperação de senha e exclusão de conta; 30 por minuto nas buscas do Deezer.
 - **Exclusão de conta**: exige a senha atual, mesmo com o usuário logado. As capas dos discos são apagadas da pasta `media/capas/` só depois que a exclusão no banco é confirmada, e o token deixa de valer.
+- **Cascata no banco**: todas as chaves que apontam para o usuário usam `ON DELETE CASCADE`. Mesmo apagando um usuário direto no MySQL, discos, amizades, códigos e token saem junto. (Nesse caso as capas ficam na pasta; use a exclusão de conta do sistema.)
+- **Amigos**: a busca por e-mail só acha o endereço completo e nunca mostra o e-mail de ninguém; só amigos confirmados veem a coleção um do outro, e só para leitura. A busca de pessoas tem limite de 60 por minuto.
 - **Esqueci a senha**:
   - o código vale por 15 minutos, uma única vez, com no máximo 5 tentativas;
   - o banco guarda só o hash do código;
@@ -343,9 +368,10 @@ consegue gravar dados fora das regras.
 
 ## Testes automatizados
 
-São 47 testes que cobrem autenticação, CRUD de discos, validações, capas,
+São 61 testes que cobrem autenticação, CRUD de discos, validações, capas,
 discos repetidos, busca e filtros, Deezer (com respostas simuladas, sem usar
-a internet), recuperação de senha e exclusão de conta.
+a internet), recuperação de senha, exclusão de conta e amizades (inclusive a
+exclusão em cascata feita direto no banco).
 
 ```powershell
 backend\.venv\Scripts\python backend\manage.py test catalogo
