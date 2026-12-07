@@ -18,6 +18,7 @@ urlpatterns = [
     path('auth/senha/esqueci/', views.esqueci_senha, name='esqueci-senha'),
     path('auth/senha/redefinir/', views.redefinir_senha_com_codigo, name='redefinir-senha'),
     path('deezer/buscar/', views.buscar_deezer, name='deezer-buscar'),
+    path('deezer/destaques/', views.destaques_deezer, name='deezer-destaques'),
 
     # Amizades (extra). A lista completa está no topo de views_amigos.py.
     path('usuarios/buscar/', views_amigos.buscar_usuarios, name='buscar-usuarios'),

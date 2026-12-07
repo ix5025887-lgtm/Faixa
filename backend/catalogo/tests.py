@@ -837,3 +837,46 @@ class FotoDePerfilTeste(BaseTeste):
             resposta = self.client.delete('/api/auth/perfil/excluir/', {'senha': 'senha-boa-123'}, format='json')
         self.assertEqual(resposta.status_code, 204)
         self.assertFalse(armazenamento.exists(nome))
+
+
+# ---------------------------------------------------------------------------
+# Capas em destaque na tela de login (Deezer simulado)
+# ---------------------------------------------------------------------------
+
+def ranking_falso(url, params=None, **kwargs):
+    """Imita /chart/0/tracks: duas músicas do mesmo álbum e uma capa de outro site."""
+    assert url.endswith('/chart/0/tracks'), url
+    faixa = lambda id_album, capa, titulo: {  # noqa: E731
+        'title': titulo, 'title_short': titulo, 'artist': {'name': 'Artista'},
+        'album': {'id': id_album, 'cover_xl': capa},
+    }
+    return RespostaFalsa({'data': [
+        faixa(1, 'https://cdn-images.dzcdn.net/images/cover/a/1000x1000.jpg', 'Música A'),
+        faixa(1, 'https://cdn-images.dzcdn.net/images/cover/a/1000x1000.jpg', 'Música A2'),  # mesmo álbum
+        faixa(2, 'https://exemplo.com/capa.jpg', 'Música B'),                                 # outro site
+        faixa(3, 'https://cdn-images.dzcdn.net/images/cover/c/1000x1000.jpg', 'Música C'),
+    ]})
+
+
+@mock.patch('catalogo.deezer.requests.get', side_effect=ranking_falso)
+class DestaquesTeste(BaseTeste):
+    URL = '/api/deezer/destaques/'
+
+    def test_publica_sem_repetir_album_e_so_capas_do_deezer(self, _get):
+        resposta = self.client.get(self.URL)  # sem login
+        self.assertEqual(resposta.status_code, 200)
+        self.assertEqual([c['musica'] for c in resposta.data['capas']], ['Música A', 'Música C'])
+        self.assertTrue(all('dzcdn.net' in c['capa_url'] for c in resposta.data['capas']))
+
+    def test_token_antigo_nao_atrapalha(self, _get):
+        self.client.credentials(HTTP_AUTHORIZATION='Token token-que-nao-existe')
+        self.assertEqual(self.client.get(self.URL).status_code, 200)
+
+    def test_usa_cache(self, get):
+        self.client.get(self.URL)
+        self.client.get(self.URL)
+        self.assertEqual(get.call_count, 1)
+
+    def test_deezer_fora_do_ar_devolve_502(self, get):
+        get.side_effect = requests.ConnectionError()
+        self.assertEqual(self.client.get(self.URL).status_code, 502)

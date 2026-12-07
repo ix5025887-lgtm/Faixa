@@ -23,6 +23,7 @@ Discos (só os do usuário logado)
 
 Deezer (melhoria opcional, fora dos RFs)
 - GET    deezer/buscar/?q=<nome do álbum>   sugestões para preencher o formulário
+- GET    deezer/destaques/   capas das músicas mais ouvidas (pública, para o login)
 
 Para chamar as rotas protegidas, envie o cabeçalho:
     Authorization: Token <token recebido no login>
@@ -31,14 +32,19 @@ Para chamar as rotas protegidas, envie o cabeçalho:
 from django.db.models import Q
 from rest_framework import status, viewsets
 from rest_framework.authtoken.models import Token
-from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.decorators import (
+    api_view,
+    authentication_classes,
+    permission_classes,
+    throttle_classes,
+)
 from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle, UserRateThrottle
 
-from .deezer import ErroDeezer, buscar_albuns
+from .deezer import ErroDeezer, buscar_albuns, capas_em_destaque
 from .models import GENEROS, NOTA_MAXIMA, NOTA_MINIMA
 from .recuperacao import enviar_codigo, redefinir_senha
 from .serializers import (
@@ -225,6 +231,35 @@ def buscar_deezer(request):
         # 502 = o servidor do FAIXA está bem, mas o serviço externo falhou
         return Response({'detail': str(erro)}, status=status.HTTP_502_BAD_GATEWAY)
     return Response({'resultados': resultados})
+
+
+class LimiteDestaques(SimpleRateThrottle):
+    """Limita, por endereço IP, os pedidos das capas da tela de login.
+
+    A taxa fica em DEFAULT_THROTTLE_RATES["destaques"] no settings.
+    """
+
+    scope = 'destaques'
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {'scope': self.scope, 'ident': self.get_ident(request)}
+
+
+@api_view(['GET'])
+@authentication_classes([])  # rota pública: ignora até um token antigo guardado no navegador
+@permission_classes([AllowAny])
+@throttle_classes([LimiteDestaques])
+def destaques_deezer(request):
+    """Capas das músicas mais ouvidas no Deezer, para o carrossel do login.
+
+    Resposta: {"capas": [{"musica", "artista", "capa_url"}]} (até 10).
+    Se o Deezer falhar, responde 502 e a tela mantém a arte padrão.
+    """
+    try:
+        capas = capas_em_destaque()
+    except ErroDeezer as erro:
+        return Response({'detail': str(erro)}, status=status.HTTP_502_BAD_GATEWAY)
+    return Response({'capas': capas})
 
 
 # ---------------------------------------------------------------------------

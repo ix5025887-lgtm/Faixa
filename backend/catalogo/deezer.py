@@ -30,6 +30,11 @@ TEMPO_LIMITE = 6          # segundos de espera por resposta do Deezer
 MAX_RESULTADOS = 5        # o ano exige uma consulta extra por álbum
 CACHE_SEGUNDOS = 60 * 60  # buscas iguais em menos de 1 hora não vão ao Deezer
 
+# Capas em destaque na tela de login: músicas mais ouvidas no Deezer.
+MAX_DESTAQUES = 10
+CACHE_DESTAQUES = 6 * 60 * 60  # o ranking muda pouco; consulta o Deezer no máximo a cada 6 horas
+CHAVE_CACHE_DESTAQUES = 'deezer:destaques'
+
 # Só baixamos imagens dos servidores de capas do Deezer. Isso impede que
 # alguém use o campo capa_url para fazer o servidor baixar qualquer endereço
 # (ataque conhecido como SSRF).
@@ -138,3 +143,37 @@ def baixar_capa(url):
 
     extensao = {'image/png': 'png', 'image/webp': 'webp'}.get(tipo.split(';')[0].strip(), 'jpg')
     return SimpleUploadedFile(f'capa-deezer.{extensao}', bytes(conteudo), content_type=tipo)
+
+
+def capas_em_destaque():
+    """Capas dos álbuns das músicas mais ouvidas no Deezer agora (ranking).
+
+    Usadas no carrossel da tela de login. Cada item traz a música, o artista
+    e o endereço da capa (1000×1000). Álbuns repetidos (duas músicas do mesmo
+    disco) aparecem só uma vez. O resultado fica 6 horas no cache.
+    """
+    em_cache = cache.get(CHAVE_CACHE_DESTAQUES)
+    if em_cache is not None:
+        return em_cache
+
+    dados = _pedir_json('/chart/0/tracks', {'limit': 30})
+
+    capas = []
+    albuns_vistos = set()
+    for faixa in dados.get('data', []):
+        album = faixa.get('album') or {}
+        capa_url = album.get('cover_xl') or album.get('cover_big') or ''
+        # Só endereços dos servidores de capas do Deezer, sem repetir álbum
+        if not url_de_capa_permitida(capa_url) or album.get('id') in albuns_vistos:
+            continue
+        albuns_vistos.add(album.get('id'))
+        capas.append({
+            'musica': (faixa.get('title_short') or faixa.get('title') or '')[:150],
+            'artista': ((faixa.get('artist') or {}).get('name') or '')[:150],
+            'capa_url': capa_url,
+        })
+        if len(capas) == MAX_DESTAQUES:
+            break
+
+    cache.set(CHAVE_CACHE_DESTAQUES, capas, CACHE_DESTAQUES)
+    return capas

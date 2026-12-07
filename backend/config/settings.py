@@ -246,5 +246,7 @@ REST_FRAMEWORK = {
         'deezer': '30/minute',
         # Buscas de outros usuários (dificulta varrer todos os cadastros)
         'busca_pessoas': '60/minute',
+        # Capas do carrossel da tela de login (rota pública, por IP)
+        'destaques': '60/minute',
     },
 }
