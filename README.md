@@ -51,6 +51,7 @@ uma pessoa ouve e o que ela achou de cada um.
 - **Esqueci a senha:** envio de um código de 6 números por e-mail para criar uma nova senha
 - **Preencher pelo Deezer:** na tela de adicionar disco, busca o álbum no Deezer e preenche nome, artista, ano e capa automaticamente
 - **Amigos:** busca de pessoas pelo nome ou e-mail, convites de amizade (aceitar, recusar, cancelar, desfazer) e visualização da coleção de discos dos amigos
+- **Capas em alta no login:** a tela de entrada mostra, num carrossel com transição gradual, as capas das músicas mais ouvidas no Deezer. Enquanto elas não carregam (ou se o Deezer estiver fora do ar), aparece a capa laranja padrão
 
 ---
 
@@ -290,6 +291,7 @@ endereço dela em `capa_url`; o servidor baixa e salva a imagem.
 | Método | Rota | Descrição |
 |---|---|---|
 | GET | `deezer/buscar/?q=<nome do álbum>` | até 5 álbuns com `nome`, `artista`, `ano` e `capa_url` |
+| GET | `deezer/destaques/` | **pública** (sem login): até 10 capas das músicas mais ouvidas no Deezer, com `musica`, `artista` e `capa_url`; fica 6 horas em cache |
 
 ### Amigos 🔒
 

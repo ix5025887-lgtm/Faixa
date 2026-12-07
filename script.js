@@ -16,6 +16,7 @@
     10c. Amigos (busca de pessoas, convites e coleção do amigo)
     11. Avisos (toasts)
     12. Acesso: login, criar conta e sair
+    12b. Carrossel de capas na tela de acesso
     13. Inicialização
    ========================================================================== */
 'use strict';
@@ -629,6 +630,10 @@ const el = {
 
   // acesso (login / criar conta) e usuário logado
   telaAcesso: $('tela-acesso'),
+  acessoArte: $('acesso-arte'),
+  acessoSlides: $('acesso-slides'),
+  acessoLegenda: $('acesso-legenda'),
+  acessoLegendaMusica: $('acesso-legenda-musica'),
   acessoTitulo: $('acesso-titulo'),
   acessoSub: $('acesso-sub'),
   formLogin: $('form-login'),
@@ -1996,6 +2001,7 @@ function mostrarAcesso(modo) {
   el.telaAcesso.hidden = false;
   document.title = `${TEXTOS_ACESSO[modo].titulo} — FAIXA`;
   alternarModoAcesso(modo);
+  CarrosselLogin.iniciar();
 }
 
 function alternarModoAcesso(modo) {
@@ -2259,6 +2265,84 @@ function alternarVisibilidadeSenha(botao) {
   botao.textContent = mostrar ? 'Ocultar' : 'Mostrar';
   botao.setAttribute('aria-pressed', String(mostrar));
 }
+
+
+/* 12b. Carrossel de capas na tela de acesso (extra) ------------------------
+   Mostra as capas das músicas mais ouvidas no Deezer por cima da capa
+   laranja. Enquanto nenhuma carrega (ou se o Deezer estiver fora do ar), a
+   capa laranja continua aparecendo. Cada capa só entra no carrossel depois
+   de baixada por completo, para nunca aparecer uma imagem pela metade. */
+const TEMPO_POR_CAPA = 5000;  // ms que cada capa fica na tela
+const ESPERA_MAX_CAPA = 8000; // ms para desistir de uma capa que não carrega
+
+const CarrosselLogin = {
+  slides: [],          // <img> já carregados, na ordem do ranking
+  atual: -1,           // índice da capa visível (-1 = só a capa laranja)
+  temporizador: null,
+  iniciado: false,
+
+  /** Começa uma única vez; nas próximas idas ao login, só continua girando. */
+  iniciar() {
+    if (this.iniciado) return;
+    // No celular a arte fica escondida: não gasta internet baixando capas.
+    if (getComputedStyle(el.acessoArte).display === 'none') return;
+    this.iniciado = true;
+    this.carregar();
+  },
+
+  async carregar() {
+    let capas;
+    try {
+      capas = (await requisitar('/deezer/destaques/')).capas;
+    } catch {
+      return; // sem capas do Deezer: a capa laranja continua
+    }
+    // Baixa todas ao mesmo tempo; cada uma entra no carrossel quando fica pronta
+    capas.forEach((capa) => this.prepararCapa(capa));
+  },
+
+  async prepararCapa(capa) {
+    const img = new Image();
+    img.alt = '';
+    img.decoding = 'async';
+    img.src = capa.capa_url;
+    try {
+      // decode() só termina quando a imagem está pronta para aparecer inteira
+      await Promise.race([
+        img.decode(),
+        new Promise((_, rejeitar) => setTimeout(rejeitar, ESPERA_MAX_CAPA)),
+      ]);
+    } catch {
+      return; // capa que falhou ou demorou demais fica de fora
+    }
+    img.dataset.legenda = [capa.musica, capa.artista].filter(Boolean).join(' — ');
+    el.acessoSlides.append(img);
+    this.slides.push(img);
+
+    if (this.slides.length === 1) this.mostrar(0); // primeira capa: sai a laranja
+    if (this.slides.length === 2) this.comecarRotacao();
+  },
+
+  mostrar(indice) {
+    this.slides[this.atual]?.classList.remove('ativa');
+    this.atual = indice;
+    const img = this.slides[indice];
+    // Força o navegador a "ver" o estado inicial antes de animar
+    void img.offsetWidth;
+    img.classList.add('ativa');
+    el.acessoLegendaMusica.textContent = img.dataset.legenda;
+    el.acessoLegenda.classList.add('visivel');
+  },
+
+  comecarRotacao() {
+    clearInterval(this.temporizador);
+    this.temporizador = setInterval(() => {
+      // Não troca com a tela de acesso escondida ou a aba em segundo plano
+      if (el.telaAcesso.hidden || document.hidden) return;
+      this.mostrar((this.atual + 1) % this.slides.length);
+    }, TEMPO_POR_CAPA);
+  },
+};
 
 
 /* 13. Inicialização ---------------------------------------------------------- */

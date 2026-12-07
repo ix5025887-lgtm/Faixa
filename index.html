@@ -24,10 +24,16 @@
         <span class="marca__nome">FAIXA</span>
       </div>
       <p class="acesso__slogan">Seu catálogo pessoal de discos.<br>Registre, escreva e avalie o que você ouve.</p>
-      <div class="acesso__arte" aria-hidden="true">
-        <span class="acesso__capa"></span>
+      <!-- A capa laranja aparece até as capas do Deezer carregarem; depois elas
+           se alternam por cima dela (carrossel com transição gradual). -->
+      <div class="acesso__arte" id="acesso-arte" aria-hidden="true">
+        <span class="acesso__capa"><span class="acesso__slides" id="acesso-slides"></span></span>
         <span class="acesso__vinil"></span>
       </div>
+      <p class="acesso__legenda" id="acesso-legenda" aria-hidden="true">
+        <span class="acesso__legenda-rotulo">Em alta no Deezer</span>
+        <span class="acesso__legenda-musica" id="acesso-legenda-musica"></span>
+      </p>
     </div>
 
     <div class="acesso__painel">
