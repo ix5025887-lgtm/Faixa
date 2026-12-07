@@ -89,6 +89,12 @@ def caminho_da_capa(disco, nome_arquivo):
     return f'capas/{disco.id}{extensao}'
 
 
+def caminho_da_foto(usuario, nome_arquivo):
+    """Salva a foto de perfil como media/fotos/<id do usuário>.<extensão>."""
+    extensao = Path(nome_arquivo).suffix.lower()
+    return f'fotos/{usuario.id}{extensao}'
+
+
 # ---------------------------------------------------------------------------
 # Usuário
 # ---------------------------------------------------------------------------
@@ -129,6 +135,17 @@ class Usuario(AbstractUser):
     email = models.EmailField('e-mail', unique=True)
     nome = models.CharField('nome', max_length=80)
     bio = models.CharField('bio', max_length=300, blank=True, default='')
+    # Foto de perfil (extra, fora dos RFs): mesmas regras da capa dos discos.
+    # O navegador já envia a foto recortada em quadrado e reduzida.
+    foto = models.ImageField(
+        'foto de perfil',
+        upload_to=caminho_da_foto,
+        blank=True,
+        validators=[
+            FileExtensionValidator(['jpg', 'jpeg', 'png', 'webp']),
+            validar_tamanho_capa,
+        ],
+    )
 
     # Campos do usuário padrão que o FAIXA não usa.
     username = None

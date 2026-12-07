@@ -52,6 +52,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 
 -- catalogo_usuario: Usuários do FAIXA. Login pelo e-mail (único). A senha fica só como hash.
 -- Herda os campos do usuário padrão do Django (is_staff, is_superuser etc.).
+-- foto guarda o caminho da foto de perfil em media/fotos/ (vazio = sem foto).
 CREATE TABLE IF NOT EXISTS `catalogo_usuario` (
   `password` varchar(128) NOT NULL,
   `last_login` datetime(6) DEFAULT NULL,
@@ -63,6 +64,7 @@ CREATE TABLE IF NOT EXISTS `catalogo_usuario` (
   `email` varchar(254) NOT NULL,
   `nome` varchar(80) NOT NULL,
   `bio` varchar(300) NOT NULL,
+  `foto` varchar(100) NOT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `email` (`email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -308,6 +310,7 @@ FROM (
     UNION ALL SELECT 'catalogo', '0003_disco_unico_por_usuario'
     UNION ALL SELECT 'catalogo', '0004_amizade'
     UNION ALL SELECT 'catalogo', '0005_cascata_no_banco'
+    UNION ALL SELECT 'catalogo', '0006_usuario_foto'
 ) AS lista
 WHERE NOT EXISTS (
     SELECT 1 FROM django_migrations m WHERE m.app = lista.app AND m.name = lista.name

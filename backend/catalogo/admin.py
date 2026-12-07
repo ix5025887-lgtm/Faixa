@@ -14,7 +14,7 @@ class UsuarioAdmin(UserAdmin):
     search_fields = ['email', 'nome']
     fieldsets = [
         (None, {'fields': ['email', 'password']}),
-        ('Perfil', {'fields': ['nome', 'bio']}),
+        ('Perfil', {'fields': ['nome', 'bio', 'foto']}),
         ('Permissões', {'fields': ['is_active', 'is_staff', 'is_superuser']}),
         ('Datas', {'fields': ['last_login', 'date_joined']}),
     ]
