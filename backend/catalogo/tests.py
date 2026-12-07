@@ -8,6 +8,7 @@ uma pasta temporária.
 """
 
 import io
+import uuid
 import shutil
 import tempfile
 
@@ -591,3 +592,168 @@ class ExcluirContaTeste(BaseTeste):
     def test_outros_metodos_nao_sao_aceitos(self):
         self.assertEqual(self.client.post(self.URL, {'senha': 'senha-boa-123'}, format='json').status_code, 405)
         self.assertTrue(Usuario.objects.filter(pk=self.usuario.pk).exists())
+
+
+# ---------------------------------------------------------------------------
+# Amizades (extra)
+# ---------------------------------------------------------------------------
+
+from .models import Amizade  # noqa: E402
+
+
+class AmizadeTeste(BaseTeste):
+    def setUp(self):
+        super().setUp()
+        self.bia = Usuario.objects.create_user('bia@exemplo.com', 'senha-bia-123', nome='Bia Souza')
+        self.caio = Usuario.objects.create_user('caio@exemplo.com', 'senha-caio-123', nome='Caio')
+        self.ana = self.entrar_como()  # Ana, logada
+
+    def como(self, usuario, senha):
+        self.client.credentials()
+        resposta = self.client.post('/api/auth/login/', {'email': usuario.email, 'senha': senha})
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {resposta.data['token']}")
+
+    def convidar(self, usuario):
+        return self.client.post('/api/amigos/solicitacoes/', {'usuario_id': str(usuario.pk)}, format='json')
+
+    def tornar_amigos(self, a, b):
+        Amizade.objects.create(remetente=a, destinatario=b, status=Amizade.ACEITA, aceito_em=timezone.now())
+
+    # --- busca ---
+    def test_busca_por_nome_e_por_email_completo(self):
+        r = self.client.get('/api/usuarios/buscar/', {'q': 'bia'})
+        self.assertEqual([p['nome'] for p in r.data['resultados']], ['Bia Souza'])
+        self.assertNotIn('email', r.data['resultados'][0])  # e-mail nunca aparece
+        self.assertEqual(r.data['resultados'][0]['situacao'], 'nenhuma')
+        r = self.client.get('/api/usuarios/buscar/', {'q': 'CAIO@exemplo.com'})
+        self.assertEqual([p['nome'] for p in r.data['resultados']], ['Caio'])
+        # pedaço de e-mail não encontra ninguém
+        r = self.client.get('/api/usuarios/buscar/', {'q': '@exemplo.com'})
+        self.assertEqual(r.data['resultados'], [])
+
+    def test_busca_nao_mostra_a_propria_conta_e_exige_termo(self):
+        r = self.client.get('/api/usuarios/buscar/', {'q': 'ana'})
+        self.assertEqual(r.data['resultados'], [])
+        self.assertEqual(self.client.get('/api/usuarios/buscar/', {'q': 'a'}).status_code, 400)
+
+    # --- convites ---
+    def test_enviar_aceitar_e_listar_amigos(self):
+        r = self.convidar(self.bia)
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(r.data['situacao'], 'enviado')
+        convite = Amizade.objects.get()
+        self.assertEqual((convite.remetente, convite.destinatario, convite.status), (self.ana, self.bia, 'pendente'))
+
+        self.como(self.bia, 'senha-bia-123')
+        r = self.client.get('/api/amigos/solicitacoes/')
+        self.assertEqual(len(r.data['recebidas']), 1)
+        self.assertEqual(r.data['recebidas'][0]['pessoa']['nome'], 'Ana')
+        r = self.client.post(f'/api/amigos/solicitacoes/{convite.pk}/aceitar/')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data['situacao'], 'amigos')
+
+        r = self.client.get('/api/amigos/')
+        self.assertEqual([p['nome'] for p in r.data['amigos']], ['Ana'])
+        convite.refresh_from_db()
+        self.assertEqual(convite.status, 'aceita')
+        self.assertIsNotNone(convite.aceito_em)
+
+    def test_regras_do_convite(self):
+        self.assertEqual(self.client.post('/api/amigos/solicitacoes/', {'usuario_id': str(self.ana.pk)},
+                                          format='json').status_code, 400)  # a si mesmo
+        self.assertEqual(self.convidar(self.bia).status_code, 201)
+        self.assertEqual(self.convidar(self.bia).status_code, 400)  # repetido
+        self.assertEqual(self.client.post('/api/amigos/solicitacoes/', {'usuario_id': str(uuid.uuid4())},
+                                          format='json').status_code, 404)
+        self.assertEqual(Amizade.objects.count(), 1)
+
+    def test_convite_cruzado_vira_amizade(self):
+        Amizade.objects.create(remetente=self.bia, destinatario=self.ana)
+        r = self.convidar(self.bia)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data['situacao'], 'amigos')
+        self.assertEqual(Amizade.objects.get().status, 'aceita')
+
+    def test_so_quem_recebeu_pode_aceitar(self):
+        self.convidar(self.bia)
+        convite = Amizade.objects.get()
+        self.assertEqual(self.client.post(f'/api/amigos/solicitacoes/{convite.pk}/aceitar/').status_code, 404)
+        self.como(self.caio, 'senha-caio-123')
+        self.assertEqual(self.client.post(f'/api/amigos/solicitacoes/{convite.pk}/aceitar/').status_code, 404)
+
+    def test_recusar_e_cancelar(self):
+        self.convidar(self.bia)
+        convite = Amizade.objects.get()
+        self.como(self.caio, 'senha-caio-123')  # terceiro não consegue apagar
+        self.assertEqual(self.client.delete(f'/api/amigos/solicitacoes/{convite.pk}/').status_code, 404)
+        self.como(self.bia, 'senha-bia-123')  # quem recebeu recusa
+        self.assertEqual(self.client.delete(f'/api/amigos/solicitacoes/{convite.pk}/').status_code, 204)
+        self.assertFalse(Amizade.objects.exists())
+
+        self.como(self.ana, 'senha-boa-123')  # quem enviou cancela
+        self.convidar(self.bia)
+        self.assertEqual(self.client.delete(f'/api/amigos/solicitacoes/{Amizade.objects.get().pk}/').status_code, 204)
+
+    def test_desfazer_amizade(self):
+        self.tornar_amigos(self.bia, self.ana)
+        self.assertEqual(self.client.delete(f'/api/amigos/{self.bia.pk}/').status_code, 204)
+        self.assertFalse(Amizade.objects.exists())
+        self.assertEqual(self.client.delete(f'/api/amigos/{self.bia.pk}/').status_code, 404)
+
+    # --- coleção do amigo ---
+    def test_ver_colecao_e_disco_de_amigo(self):
+        Disco.objects.create(usuario=self.bia, nome='Clube da Esquina', artista='Milton', ano=1972, genero='MPB', nota=5)
+        Disco.objects.create(usuario=self.bia, nome='Kind of Blue', artista='Miles', ano=1959, genero='Jazz', nota=4)
+        self.tornar_amigos(self.ana, self.bia)
+
+        r = self.client.get(f'/api/amigos/{self.bia.pk}/')
+        self.assertEqual((r.data['nome'], r.data['total_discos']), ('Bia Souza', 2))
+        r = self.client.get(f'/api/amigos/{self.bia.pk}/discos/')
+        self.assertEqual(r.data['count'], 2)
+        r = self.client.get(f'/api/amigos/{self.bia.pk}/discos/', {'genero': 'Jazz'})
+        self.assertEqual([d['nome'] for d in r.data['results']], ['Kind of Blue'])
+        disco = Disco.objects.get(nome='Kind of Blue')
+        r = self.client.get(f'/api/amigos/{self.bia.pk}/discos/{disco.pk}/')
+        self.assertEqual(r.data['nome'], 'Kind of Blue')
+
+    def test_quem_nao_e_amigo_nao_ve_a_colecao(self):
+        disco = Disco.objects.create(usuario=self.bia, nome='X', ano=2000, genero='Rock', nota=3)
+        Amizade.objects.create(remetente=self.ana, destinatario=self.bia)  # só pendente
+        for url in [f'/api/amigos/{self.bia.pk}/', f'/api/amigos/{self.bia.pk}/discos/',
+                    f'/api/amigos/{self.bia.pk}/discos/{disco.pk}/']:
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_amigo_nao_pode_alterar_disco_do_outro(self):
+        disco = Disco.objects.create(usuario=self.bia, nome='X', ano=2000, genero='Rock', nota=3)
+        self.tornar_amigos(self.ana, self.bia)
+        self.assertEqual(self.client.patch(f'/api/discos/{disco.pk}/', {'nota': 1}, format='json').status_code, 404)
+        self.assertEqual(self.client.delete(f'/api/discos/{disco.pk}/').status_code, 404)
+
+    # --- exclusão de conta ---
+    def test_excluir_conta_apaga_amizades_e_discos(self):
+        self.tornar_amigos(self.ana, self.bia)
+        Amizade.objects.create(remetente=self.caio, destinatario=self.ana)
+        Disco.objects.create(usuario=self.ana, nome='X', ano=2000, genero='Rock', nota=3)
+        r = self.client.delete('/api/auth/perfil/excluir/', {'senha': 'senha-boa-123'}, format='json')
+        self.assertEqual(r.status_code, 204)
+        self.assertFalse(Amizade.objects.exists())
+        self.assertFalse(Disco.objects.exists())
+        self.assertTrue(Usuario.objects.filter(pk=self.bia.pk).exists())
+
+    def test_banco_apaga_em_cascata_mesmo_fora_do_django(self):
+        """Apaga o usuário direto com SQL, como no MySQL Workbench."""
+        from django.db import connection
+        self.tornar_amigos(self.ana, self.bia)
+        Disco.objects.create(usuario=self.ana, nome='X', ano=2000, genero='Rock', nota=3)
+        with connection.cursor() as cursor:
+            cursor.execute('DELETE FROM catalogo_usuario WHERE id = %s', [self.ana.pk.hex])
+        self.assertFalse(Amizade.objects.exists())
+        self.assertFalse(Disco.objects.exists())
+        self.assertFalse(Token.objects.filter(user_id=self.ana.pk).exists())
+
+    def test_banco_impede_par_repetido_nos_dois_sentidos(self):
+        from django.db import IntegrityError, transaction
+        Amizade.objects.create(remetente=self.ana, destinatario=self.bia)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Amizade.objects.create(remetente=self.bia, destinatario=self.ana)
