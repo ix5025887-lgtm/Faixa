@@ -47,7 +47,7 @@ uma pessoa ouve e o que ela achou de cada um.
 
 **Extras (além dos requisitos oficiais)**
 
-- Contas de usuário: cadastro, login, perfil com nome e bio, e saída
+- Contas de usuário: cadastro, login, perfil com nome, bio e foto, e saída
 - **Esqueci a senha:** envio de um código de 6 números por e-mail para criar uma nova senha
 - **Preencher pelo Deezer:** na tela de adicionar disco, busca o álbum no Deezer e preenche nome, artista, ano e capa automaticamente
 - **Amigos:** busca de pessoas pelo nome ou e-mail, convites de amizade (aceitar, recusar, cancelar, desfazer) e visualização da coleção de discos dos amigos
@@ -83,6 +83,7 @@ Faixa correto/
     ├── criar_banco.sql     # cria o banco faixa_db e todas as tabelas (modelo físico)
     ├── .env.example        # modelo das configurações (copie para .env)
     ├── media/capas/        # capas enviadas pelos usuários
+    ├── media/fotos/        # fotos de perfil (criada no primeiro envio)
     ├── config/
     │   ├── settings.py     # banco, CORS, mídia, e-mail e API
     │   └── urls.py
@@ -225,7 +226,7 @@ Para parar, aperte `Ctrl+C` em cada terminal. Se mudar o `.env`, reinicie o back
 3. Escolha o **gênero** e dê uma **nota** de 1 a 5 estrelas. Adicione a capa e a review, se quiser, e salve.
 4. No **catálogo**, use a busca no topo e os filtros de gênero, nota e ordem.
 5. Clique em um disco para ver os **detalhes**, **editar** ou **excluir**.
-6. Em **Perfil**, veja os números da sua coleção e edite seu nome e bio.
+6. Em **Perfil**, veja os números da sua coleção e edite seu nome, bio e foto (JPG, PNG ou WEBP de até 5 MB; ela é recortada em quadrado automaticamente).
 7. Esqueceu a senha? Na tela de login, clique em **Esqueci minha senha** e siga o código enviado ao e-mail.
 8. Em **Amigos**, busque pessoas pelo nome (ou pelo e-mail completo) e envie convites. Os convites recebidos aparecem na mesma tela, com um número ao lado de "Amigos" no menu. Depois de aceitos, clique em **Ver coleção** para ver os discos do amigo.
 
@@ -251,7 +252,7 @@ Authorization: Token <token recebido no login ou no cadastro>
 | POST | `auth/login/` | entra com `email` e `senha` e devolve o token |
 | POST | `auth/logout/`  | invalida o token atual |
 | GET | `auth/perfil/`  | dados do usuário logado |
-| PATCH | `auth/perfil/`  | altera `nome` e/ou `bio` |
+| PATCH | `auth/perfil/`  | altera `nome` e/ou `bio`; a foto vai em `foto` (multipart), e `remover_foto=true` tira a foto |
 | DELETE | `auth/perfil/excluir/`  | exclui a conta com todos os discos e capas; exige `senha` (a atual) no corpo e devolve 204 |
 | POST | `auth/senha/esqueci/` | envia o código de 6 números para o `email` |
 | POST | `auth/senha/redefinir/` | troca a senha com `email`, `codigo` e `nova_senha`, e devolve o token |
@@ -368,10 +369,10 @@ consegue gravar dados fora das regras.
 
 ## Testes automatizados
 
-São 61 testes que cobrem autenticação, CRUD de discos, validações, capas,
+São 67 testes que cobrem autenticação, CRUD de discos, validações, capas,
 discos repetidos, busca e filtros, Deezer (com respostas simuladas, sem usar
-a internet), recuperação de senha, exclusão de conta e amizades (inclusive a
-exclusão em cascata feita direto no banco).
+a internet), recuperação de senha, exclusão de conta, amizades (inclusive a
+exclusão em cascata feita direto no banco) e foto de perfil.
 
 ```powershell
 backend\.venv\Scripts\python backend\manage.py test catalogo

@@ -49,6 +49,7 @@ const ROTULOS_NOTA = { 1: 'Ruim', 2: 'Fraco', 3: 'Bom', 4: 'Muito bom', 5: 'Obra
 const TIPOS_CAPA = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_CAPA_BYTES = 5 * 1024 * 1024;
 const LADO_MAX_CAPA = 480;      // px — a capa é redimensionada para caber em 480×480
+const LADO_MAX_FOTO = 256;      // px — a foto de perfil é salva em 256×256
 const QUALIDADE_CAPA = 0.82;    // qualidade JPEG da capa enviada (≈ 30–70 KB por capa)
 
 // Tempo de espera após a última tecla antes de buscar no servidor (ms)
@@ -369,12 +370,21 @@ const Autenticacao = {
     return this._usuario;
   },
 
-  // Atualiza nome e bio do usuário logado (o e-mail não muda)
-  async atualizarPerfil({ nome, bio }) {
-    this._usuario = await requisitar('/auth/perfil/', {
-      method: 'PATCH',
-      corpo: { nome, bio: bio || '' },
-    });
+  /**
+   * Atualiza nome, bio e foto do usuário logado (o e-mail não muda).
+   * Sem foto nova, envia JSON. Com foto nova (ou para remover), envia
+   * FormData, porque arquivos não cabem em JSON.
+   */
+  async atualizarPerfil({ nome, bio, fotoArquivo = null, removerFoto = false }) {
+    let corpo = { nome, bio: bio || '' };
+    if (fotoArquivo || removerFoto) {
+      corpo = new FormData();
+      corpo.append('nome', nome);
+      corpo.append('bio', bio || '');
+      if (fotoArquivo) corpo.append('foto', fotoArquivo, 'foto.jpg');
+      else corpo.append('remover_foto', 'true');
+    }
+    this._usuario = await requisitar('/auth/perfil/', { method: 'PATCH', corpo });
     return this._usuario;
   },
 
@@ -655,6 +665,9 @@ const el = {
   perfilDestaquesVazio: $('perfil-destaques-vazio'),
   formPerfil: $('form-perfil'),
   perfilFotoPrevia: $('perfil-foto-previa'),
+  perfilFotoInput: $('perfil-foto-input'),
+  perfilFotoRotulo: $('perfil-foto-rotulo'),
+  perfilFotoRemover: $('perfil-foto-remover'),
   perfilNomeCampo: $('perfil-nome-campo'),
   perfilEmailCampo: $('perfil-email-campo'),
   perfilBioCampo: $('perfil-bio-campo'),
@@ -1457,7 +1470,7 @@ function renderizarPerfil() {
   el.formPerfil.hidden = true;
   el.perfilVer.hidden = false;
 
-  preencherAvatar(el.perfilAvatar, usuario.nome, null);
+  preencherAvatar(el.perfilAvatar, usuario.nome, usuario.foto);
   el.perfilNome.textContent = usuario.nome;
   el.perfilEmail.textContent = usuario.email;
   const desde = usuario.criado_em ? new Date(usuario.criado_em) : null;
@@ -1497,10 +1510,15 @@ function generoFavorito(discos) {
   return Object.keys(contagem).sort((a, b) => contagem[b] - contagem[a])[0] || '';
 }
 
-// Nesta versão o perfil guarda nome e bio no servidor. A foto de perfil não
-// existe no back-end (o model Usuario não tem esse campo), então o avatar
-// mostra as iniciais do nome e o botão de foto fica oculto no HTML.
-const estadoPerfil = { enviando: false };
+// O perfil guarda nome, bio e foto no servidor. A foto é recortada em
+// quadrado e reduzida no navegador (como a capa) e só é enviada ao salvar.
+const estadoPerfil = {
+  enviando: false,
+  processando: false, // lendo/recortando a imagem escolhida
+  foto: null,         // endereço mostrado na prévia (do servidor ou da imagem nova)
+  fotoArquivo: null,  // foto nova recortada, ainda não enviada (Blob JPEG)
+  removerFoto: false, // true quando o usuário tirou a foto que já existia
+};
 
 function abrirEdicaoPerfil() {
   const usuario = Autenticacao.usuarioAtual();
@@ -1511,15 +1529,68 @@ function abrirEdicaoPerfil() {
   el.perfilNomeCampo.value = usuario.nome;
   el.perfilEmailCampo.value = usuario.email;
   el.perfilBioCampo.value = usuario.bio || '';
-  ['perfil-nome-campo', 'perfil-bio-campo'].forEach((id) => { $(`erro-${id}`).textContent = ''; });
+  ['perfil-nome-campo', 'perfil-bio-campo', 'perfil-foto'].forEach((id) => { $(`erro-${id}`).textContent = ''; });
   el.perfilNomeCampo.removeAttribute('aria-invalid');
   el.perfilBioCampo.removeAttribute('aria-invalid');
+
+  liberarPreviaDaFoto();
+  Object.assign(estadoPerfil, { foto: usuario.foto || null, fotoArquivo: null, removerFoto: false, processando: false });
   atualizarContadorBio();
   renderizarFotoPerfil();
 }
 
 function renderizarFotoPerfil() {
-  preencherAvatar(el.perfilFotoPrevia, el.perfilNomeCampo.value.trim() || '?', null);
+  preencherAvatar(el.perfilFotoPrevia, el.perfilNomeCampo.value.trim() || '?', estadoPerfil.foto);
+  el.perfilFotoRotulo.textContent = estadoPerfil.foto ? 'Trocar foto' : 'Escolher foto';
+  el.perfilFotoRemover.hidden = !estadoPerfil.foto;
+}
+
+/** Libera da memória a prévia de uma foto escolhida e ainda não enviada. */
+function liberarPreviaDaFoto() {
+  if (estadoPerfil.fotoArquivo && estadoPerfil.foto) URL.revokeObjectURL(estadoPerfil.foto);
+}
+
+async function receberFotoDePerfil(arquivo) {
+  const erro = $('erro-perfil-foto');
+  erro.textContent = '';
+  if (!arquivo) return;
+  if (!TIPOS_CAPA.includes(arquivo.type)) {
+    erro.textContent = 'Formato não suportado. Use uma imagem JPG, PNG ou WEBP.';
+    return;
+  }
+  if (arquivo.size > MAX_CAPA_BYTES) {
+    erro.textContent = `A imagem tem ${formatarBytes(arquivo.size)}. O limite é 5 MB.`;
+    return;
+  }
+
+  estadoPerfil.processando = true;
+  el.perfilSalvar.disabled = true;
+  try {
+    const fotoRecortada = await reduzirImagem(arquivo, LADO_MAX_FOTO);
+    liberarPreviaDaFoto();
+    estadoPerfil.fotoArquivo = fotoRecortada;               // vai no FormData ao salvar
+    estadoPerfil.foto = URL.createObjectURL(fotoRecortada); // só para a prévia
+    estadoPerfil.removerFoto = false;
+    renderizarFotoPerfil();
+  } catch (falha) {
+    console.error(falha);
+    erro.textContent = 'Não foi possível ler esta imagem. Tente outro arquivo.';
+  } finally {
+    estadoPerfil.processando = false;
+    el.perfilSalvar.disabled = false;
+    el.perfilFotoInput.value = ''; // permite escolher o mesmo arquivo de novo
+  }
+}
+
+function removerFotoDePerfil() {
+  liberarPreviaDaFoto();
+  // Só avisa o servidor se a conta já tinha uma foto salva
+  estadoPerfil.removerFoto = Boolean(Autenticacao.usuarioAtual()?.foto);
+  estadoPerfil.fotoArquivo = null;
+  estadoPerfil.foto = null;
+  $('erro-perfil-foto').textContent = '';
+  renderizarFotoPerfil();
+  el.perfilFotoRotulo.focus();
 }
 
 function atualizarContadorBio() {
@@ -1544,7 +1615,7 @@ function mostrarErrosPerfil(erros) {
 
 async function salvarPerfil(evento) {
   evento.preventDefault();
-  if (estadoPerfil.enviando) return;
+  if (estadoPerfil.enviando || estadoPerfil.processando) return;
 
   const nome = el.perfilNomeCampo.value.trim();
   const bio = el.perfilBioCampo.value.trim();
@@ -1557,7 +1628,14 @@ async function salvarPerfil(evento) {
   estadoPerfil.enviando = true;
   el.perfilSalvar.disabled = true;
   try {
-    await Autenticacao.atualizarPerfil({ nome, bio });
+    await Autenticacao.atualizarPerfil({
+      nome,
+      bio,
+      fotoArquivo: estadoPerfil.fotoArquivo,
+      removerFoto: estadoPerfil.removerFoto,
+    });
+    liberarPreviaDaFoto();
+    estadoPerfil.fotoArquivo = null;
     atualizarUsuarioNoTopo();
     avisar('Perfil atualizado.');
     irPara('#/perfil');
@@ -1567,6 +1645,7 @@ async function salvarPerfil(evento) {
       Object.entries(falha.campos).forEach(([campo, msg]) => {
         if (CAMPOS_PERFIL[campo]) errosServidor[CAMPOS_PERFIL[campo]] = msg;
       });
+      if (falha.campos.foto) $('erro-perfil-foto').textContent = falha.campos.foto;
       mostrarErrosPerfil(errosServidor);
     } else {
       tratarErroGeral(falha, 'Não foi possível salvar o perfil. Tente novamente.');
@@ -1576,7 +1655,6 @@ async function salvarPerfil(evento) {
     el.perfilSalvar.disabled = false;
   }
 }
-
 
 /* --- Excluir conta (confirmação com a senha atual) --- */
 function abrirExclusaoDeConta() {
@@ -1701,7 +1779,7 @@ function criarItemPessoa(pessoa, meta, acoes, comLink = false) {
   const item = criarElemento('li', 'pessoa');
   const avatar = criarElemento('span', 'avatar');
   avatar.setAttribute('aria-hidden', 'true');
-  preencherAvatar(avatar, pessoa.nome, null);
+  preencherAvatar(avatar, pessoa.nome, pessoa.foto);
 
   const texto = criarElemento('div', 'pessoa__texto');
   const nome = criarElemento(comLink ? 'a' : 'span', 'pessoa__nome', pessoa.nome);
@@ -1812,7 +1890,7 @@ async function abrirColecaoDoAmigo(id) {
 
   mostrarView('amigo', 'amigos', 'amigo-nome');
   document.title = `Coleção de ${amigo.nome} — FAIXA`;
-  preencherAvatar(el.amigoAvatar, amigo.nome, null);
+  preencherAvatar(el.amigoAvatar, amigo.nome, amigo.foto);
   el.amigoNome.textContent = amigo.nome;
   el.amigoBio.textContent = amigo.bio || '';
   if (estadoAmigos.colecaoDe !== amigo.id) el.amigoBusca.value = ''; // outra pessoa: limpa a busca
@@ -2164,7 +2242,7 @@ function tratarErroGeral(erro, mensagemPadrao) {
 function atualizarUsuarioNoTopo() {
   const usuario = Autenticacao.usuarioAtual();
   if (!usuario) return;
-  preencherAvatar(el.usuarioAvatar, usuario.nome, null);
+  preencherAvatar(el.usuarioAvatar, usuario.nome, usuario.foto);
   el.usuarioNome.textContent = primeiroNome(usuario.nome);
   el.usuarioNome.title = `${usuario.nome} (${usuario.email})`;
   el.menuSair.textContent = `Sair (${primeiroNome(usuario.nome)})`;
@@ -2281,8 +2359,14 @@ function registrarEventos() {
   el.perfilNomeCampo.addEventListener('input', () => {
     $('erro-perfil-nome-campo').textContent = '';
     el.perfilNomeCampo.removeAttribute('aria-invalid');
-    renderizarFotoPerfil(); // as iniciais do avatar acompanham o nome digitado
+    if (!estadoPerfil.foto) renderizarFotoPerfil(); // sem foto, as iniciais acompanham o nome digitado
   });
+  el.perfilFotoInput.addEventListener('change', () => receberFotoDePerfil(el.perfilFotoInput.files[0]));
+  el.perfilFotoRotulo.addEventListener('keydown', (e) => {
+    // O rótulo "Escolher foto" também abre o seletor pelo teclado
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.perfilFotoInput.click(); }
+  });
+  el.perfilFotoRemover.addEventListener('click', removerFotoDePerfil);
   el.menuSair.addEventListener('click', sair);
 
   // Amigos (extra)
