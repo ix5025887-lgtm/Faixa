@@ -562,6 +562,13 @@
             <a class="botao botao--secundario" href="#/perfil">Cancelar</a>
             <button class="botao botao--primario" id="perfil-salvar" type="submit">Salvar alterações</button>
           </div>
+
+          <!-- Excluir conta: separado do resto, porque não pode ser desfeito -->
+          <section class="zona-perigo" aria-labelledby="zona-perigo-titulo">
+            <h2 id="zona-perigo-titulo">Excluir conta</h2>
+            <p>Apaga para sempre sua conta, todos os seus discos e capas, e suas amizades. Não dá para desfazer.</p>
+            <button class="botao botao--perigo" id="botao-excluir-conta" type="button">Excluir minha conta</button>
+          </section>
         </form>
       </div>
     </section>
@@ -578,6 +585,26 @@
       <div class="modal__acoes">
         <button class="botao botao--secundario" value="cancelar" autofocus>Cancelar</button>
         <button class="botao botao--perigo-cheio" value="confirmar" id="modal-confirmar">Excluir</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ===================== MODAL DE EXCLUSÃO DE CONTA ===================== -->
+  <dialog class="modal" id="modal-excluir-conta" aria-labelledby="excluir-conta-titulo" aria-describedby="excluir-conta-texto">
+    <form class="modal__conteudo" id="form-excluir-conta" novalidate>
+      <button class="botao-icone modal__fechar" type="button" data-fechar aria-label="Fechar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+      <h2 id="excluir-conta-titulo">Excluir sua conta?</h2>
+      <p id="excluir-conta-texto">Isto apaga para sempre sua conta, <strong id="excluir-conta-total"></strong>, as capas e suas amizades. Não dá para desfazer.</p>
+      <div class="campo">
+        <label for="excluir-conta-senha">Digite sua senha atual para confirmar</label>
+        <input id="excluir-conta-senha" type="password" autocomplete="current-password" aria-describedby="erro-excluir-conta-senha">
+        <p class="erro" id="erro-excluir-conta-senha" role="alert"></p>
+      </div>
+      <div class="modal__acoes">
+        <button class="botao botao--secundario" type="button" data-fechar>Cancelar</button>
+        <button class="botao botao--perigo-cheio" id="confirmar-excluir-conta" type="submit">Excluir minha conta</button>
       </div>
     </form>
   </dialog>

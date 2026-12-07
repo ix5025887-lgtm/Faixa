@@ -378,6 +378,16 @@ const Autenticacao = {
     return this._usuario;
   },
 
+  /**
+   * Exclui a conta de vez (discos, capas e amizades saem junto).
+   * O servidor exige a senha atual: se ela estiver errada, lança ErroApi
+   * com status 400 e nada é apagado.
+   */
+  async excluirConta(senha) {
+    await requisitar('/auth/perfil/excluir/', { method: 'DELETE', corpo: { senha } });
+    this._limpar(); // o token já não vale no servidor; apaga a cópia local
+  },
+
   /** Sai da conta: invalida o token no servidor e apaga a cópia local. */
   sair() {
     if (this._token) {
@@ -650,6 +660,13 @@ const el = {
   perfilBioCampo: $('perfil-bio-campo'),
   perfilBioContador: $('perfil-bio-contador'),
   perfilSalvar: $('perfil-salvar'),
+  botaoExcluirConta: $('botao-excluir-conta'),
+  modalExcluirConta: $('modal-excluir-conta'),
+  formExcluirConta: $('form-excluir-conta'),
+  excluirContaTotal: $('excluir-conta-total'),
+  excluirContaSenha: $('excluir-conta-senha'),
+  erroExcluirContaSenha: $('erro-excluir-conta-senha'),
+  confirmarExcluirConta: $('confirmar-excluir-conta'),
   usuarioNome: $('usuario-nome'),
   botaoSair: $('botao-sair'),
   menuSair: $('menu-sair'),
@@ -1561,6 +1578,62 @@ async function salvarPerfil(evento) {
 }
 
 
+/* --- Excluir conta (confirmação com a senha atual) --- */
+function abrirExclusaoDeConta() {
+  const total = estado.discos.length;
+  if (total === 0) el.excluirContaTotal.textContent = 'sua coleção';
+  else if (total === 1) el.excluirContaTotal.textContent = 'seu disco cadastrado';
+  else el.excluirContaTotal.textContent = `todos os seus ${total} discos`;
+  el.formExcluirConta.reset();
+  limparErroExclusaoDeConta();
+  definirExcluindoConta(false);
+  if (typeof el.modalExcluirConta.showModal === 'function') el.modalExcluirConta.showModal();
+  else el.modalExcluirConta.setAttribute('open', ''); // navegadores antigos
+  el.excluirContaSenha.focus();
+}
+
+function fecharExclusaoDeConta() {
+  if (el.modalExcluirConta.open) el.modalExcluirConta.close();
+  el.formExcluirConta.reset(); // não deixa a senha guardada no campo
+}
+
+function limparErroExclusaoDeConta() {
+  el.erroExcluirContaSenha.textContent = '';
+  el.excluirContaSenha.removeAttribute('aria-invalid');
+}
+
+function mostrarErroExclusaoDeConta(mensagem) {
+  el.erroExcluirContaSenha.textContent = mensagem;
+  el.excluirContaSenha.setAttribute('aria-invalid', 'true');
+  el.excluirContaSenha.focus();
+}
+
+function definirExcluindoConta(ativo) {
+  el.confirmarExcluirConta.disabled = ativo;
+  el.confirmarExcluirConta.textContent = ativo ? 'Excluindo…' : 'Excluir minha conta';
+}
+
+async function aoExcluirConta(evento) {
+  evento.preventDefault();
+  const senha = el.excluirContaSenha.value;
+  if (!senha) return mostrarErroExclusaoDeConta('Digite sua senha atual para confirmar.');
+
+  definirExcluindoConta(true);
+  try {
+    await Autenticacao.excluirConta(senha);
+    fecharExclusaoDeConta();
+    voltarAoLogin();
+    avisar('Sua conta foi excluída. Sentiremos sua falta!', 'info', 6000);
+  } catch (erro) {
+    definirExcluindoConta(false);
+    if (erro.status === 401) return fecharExclusaoDeConta(); // sessão expirou: já foi para o login
+    // Senha errada (400), muitas tentativas (429) ou servidor fora do ar
+    mostrarErroExclusaoDeConta(erro.campos?.senha || erro.message);
+    el.excluirContaSenha.value = '';
+  }
+}
+
+
 /* 10c. Amigos (extra, fora dos RFs oficiais) ------------------------------- */
 const estadoAmigos = {
   termo: '',             // última busca de pessoas feita
@@ -2054,6 +2127,7 @@ function voltarAoLogin() {
   el.pessoasStatus.textContent = '';
   el.menuConvites.hidden = true;
   if (el.modal.open) el.modal.close('cancelar');
+  if (el.modalExcluirConta.open) fecharExclusaoDeConta();
   fecharMenu();
   history.replaceState(null, '', location.pathname + location.search + '#/');
   mostrarAcesso('login');
@@ -2191,6 +2265,18 @@ function registrarEventos() {
 
   // Perfil
   el.formPerfil.addEventListener('submit', salvarPerfil);
+
+  // Excluir conta
+  el.botaoExcluirConta.addEventListener('click', abrirExclusaoDeConta);
+  el.formExcluirConta.addEventListener('submit', aoExcluirConta);
+  el.excluirContaSenha.addEventListener('input', limparErroExclusaoDeConta);
+  el.modalExcluirConta.querySelectorAll('[data-fechar]').forEach((botao) => {
+    botao.addEventListener('click', fecharExclusaoDeConta);
+  });
+  el.modalExcluirConta.addEventListener('click', (e) => {
+    if (e.target === el.modalExcluirConta) fecharExclusaoDeConta(); // clique fora da caixa
+  });
+  el.modalExcluirConta.addEventListener('close', () => el.formExcluirConta.reset());
   el.perfilBioCampo.addEventListener('input', atualizarContadorBio);
   el.perfilNomeCampo.addEventListener('input', () => {
     $('erro-perfil-nome-campo').textContent = '';
